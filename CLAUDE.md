@@ -47,6 +47,9 @@ therefore goes over each bar until it is black and crosses gaps once.
 
 ## Popover
 
+Opening it takes about 10 ms, as the panel is drawn beforehand. What is left is the e-ink refresh, and the
+note app reloading its page 130 ms after any press of a plugin's button.
+
 A plain overlay window, like the dialogs of the host. `HandWriteClient.sendWritable(false)` keeps the pen
 from writing below it, so it must be undone whenever the window closes. Button events have no position,
 so `motion_event` keeps the last touch; the plugin uses it for nothing else. The host reads those from the

@@ -112,23 +112,11 @@ pub fn place(x: f64, y: f64, screen_width: f64, screen_height: f64) -> Place {
 
 /**************************************************************************************************/
 
-/// The panel with a row for the grid and one for the style.
-pub fn draw(settings: Settings, pointer: Pointer) -> Canvas {
+/// The panel with a row for the grid and one for the style. Has space for the pointer at both sides.
+pub fn draw(settings: Settings) -> Canvas {
     let mut canvas = Canvas::new(WIDTH, HEIGHT);
     let whole = Frame { x: 0.0, y: 0.0, scale: 1.0 };
-    let (tip, line) = if pointer.is_right {
-        (WIDTH as f64 - 8.0, MARGIN + CARD_WIDTH)
-    } else {
-        (8.0, 8.0)
-    };
 
-    canvas.circle(whole, [tip, pointer.y], 7.5, BLACK);
-    canvas.rect(
-        whole,
-        [line, pointer.y - 1.5, MARGIN - 8.0, 3.0],
-        0.0,
-        BLACK,
-    );
     canvas.rect(whole, [MARGIN, 0.0, CARD_WIDTH, CARD_HEIGHT], CORNER, BLACK);
 
     let inside = [MARGIN + 2.0, 2.0, CARD_WIDTH - 4.0, CARD_HEIGHT - 4.0];
@@ -168,6 +156,29 @@ pub fn draw(settings: Settings, pointer: Pointer) -> Canvas {
         }
     }
 
+    canvas
+}
+
+/**************************************************************************************************/
+
+/// What goes in the space at the side of the panel. Apart from the panel, as only this has to wait for
+/// the tap on the button.
+pub fn draw_pointer(pointer: Pointer) -> Canvas {
+    let mut canvas = Canvas::new(MARGIN as usize, HEIGHT);
+    let whole = Frame { x: 0.0, y: 0.0, scale: 1.0 };
+    let (tip, line) = if pointer.is_right {
+        (MARGIN - 8.0, 0.0)
+    } else {
+        (8.0, 8.0)
+    };
+
+    canvas.circle(whole, [tip, pointer.y], 7.5, BLACK);
+    canvas.rect(
+        whole,
+        [line, pointer.y - 1.5, MARGIN - 8.0, 3.0],
+        0.0,
+        BLACK,
+    );
     canvas
 }
 

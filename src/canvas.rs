@@ -64,13 +64,22 @@ impl Canvas {
 
         for row in first(y, frame.y)..last(y + height, frame.y, rows) {
             for column in first(x, frame.x)..last(x + width, frame.x, self.width) {
+                let is_covered = |x: f64, y: f64| {
+                    let (x, y) = (column as f64 + x, row as f64 + y);
+                    is_inside((x - frame.x) / frame.scale, (y - frame.y) / frame.scale)
+                };
+
+                // Shapes have no dents, so most pixels do not need all the samples.
+                let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+
+                if corners.iter().all(|&(x, y)| is_covered(x, y)) {
+                    self.pixels[row * self.width + column] = (f64::from(shade), 1.0);
+                    continue;
+                }
+
+                let sample = |i: usize| (i as f64 + 0.5) / SAMPLES as f64;
                 let hits = (0..SAMPLES * SAMPLES)
-                    .filter(|i| {
-                        let sample = |i: usize| (i as f64 + 0.5) / SAMPLES as f64;
-                        let x = column as f64 + sample(i % SAMPLES);
-                        let y = row as f64 + sample(i / SAMPLES);
-                        is_inside((x - frame.x) / frame.scale, (y - frame.y) / frame.scale)
-                    })
+                    .filter(|i| is_covered(sample(i % SAMPLES), sample(i / SAMPLES)))
                     .count();
 
                 if hits > 0 {

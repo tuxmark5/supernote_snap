@@ -1,6 +1,7 @@
 package dev.linesnap;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Point;
 import android.graphics.PixelFormat;
@@ -29,14 +30,19 @@ final class Popover extends View {
     private final Listener listener;
     private final int divisions;
     private final int style;
-    private final int width = Snapper.panelWidth();
     private final int[] place;
-    private final int[] pixels;
+    private final Bitmap panel;
+    private final Bitmap pointer;
     private boolean isOpen;
     private long closedOutside = Long.MIN_VALUE / 2;
 
-    /** Opens next to where the button was tapped, if that is known. */
-    Popover(Context context, Point tap, int divisions, int style, Listener listener) {
+    /** Takes a while, so better not when the user already waits. */
+    static Bitmap drawPanel(int divisions, int style) {
+        return toBitmap(Snapper.panel(divisions, style), Snapper.panelWidth());
+    }
+
+    /** Opens next to where the button was tapped, if that is known. The panel must be for the settings. */
+    Popover(Context context, Point tap, Bitmap panel, int divisions, int style, Listener listener) {
         super(context);
         windows = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         this.divisions = divisions;
@@ -47,12 +53,18 @@ final class Popover extends View {
         display.getRealSize(screen);
         place = Snapper.place(tap == null ? -1 : tap.x, tap == null ? -1 : tap.y,
                 display.getRotation(), screen.x, screen.y);
-        pixels = Snapper.panel(divisions, style, place[2], place[3]);
+        this.panel = panel;
+        int[] pixels = Snapper.pointer(place[2], place[3]);
+        pointer = toBitmap(pixels, pixels.length / panel.getHeight());
+    }
+
+    private static Bitmap toBitmap(int[] pixels, int width) {
+        return Bitmap.createBitmap(pixels, width, pixels.length / width, Bitmap.Config.ARGB_8888);
     }
 
     void open() {
         WindowManager.LayoutParams window = new WindowManager.LayoutParams(
-                width, pixels.length / width, WINDOW_TYPE,
+                panel.getWidth(), panel.getHeight(), WINDOW_TYPE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -91,7 +103,8 @@ final class Popover extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        canvas.drawBitmap(pixels, 0, width, 0, 0, width, pixels.length / width, true, null);
+        canvas.drawBitmap(panel, 0, 0, null);
+        canvas.drawBitmap(pointer, place[2] == 0 ? 0 : panel.getWidth() - pointer.getWidth(), 0, null);
     }
 
     @Override

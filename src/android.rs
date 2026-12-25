@@ -122,18 +122,23 @@ pub extern "system" fn Java_dev_linesnap_Snapper_panel<'local>(
     _class: JClass<'local>,
     divisions: jint,
     style: jint,
+) -> JIntArray<'local> {
+    env.with_env(|env| ints(env, &panel::draw(to_settings(divisions, style)).to_argb()))
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_pointer<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     is_right: jint,
-    pointer: jint,
+    y: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| {
-        let pointer = Pointer {
-            is_right: is_right != 0,
-            y: pointer.into(),
-        };
-        ints(
-            env,
-            &panel::draw(to_settings(divisions, style), pointer).to_argb(),
-        )
+        let pointer = Pointer { is_right: is_right != 0, y: y.into() };
+        ints(env, &panel::draw_pointer(pointer).to_argb())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

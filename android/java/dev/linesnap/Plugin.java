@@ -75,6 +75,8 @@ final class Plugin {
     private int divisions;
     private int style = SOLID;
     private int buttonIcon;
+    /** Drawn whenever the settings change, for the popover to open at once. */
+    private Bitmap panel;
     /** Where the screen was last touched: button events do not say where the button is. */
     private volatile Point touch;
     /** Belongs to the main thread, unlike everything else. */
@@ -117,6 +119,7 @@ final class Plugin {
             // Twice, as the toolbar may still have either of the paths from before a restart.
             showButton();
             showButton();
+            panel = Popover.drawPanel(divisions, style);
             HostCommonAPI.getInstance().registerPenUpListener(app, 1, "event_pen_up", 1);
             HostCommonAPI.getInstance().registerPenUpListener(app, 2, "motion_event", 1);
             Log.i(TAG, "started without JS");
@@ -208,6 +211,7 @@ final class Plugin {
     private void onButton() {
         int divisions = this.divisions;
         int style = this.style;
+        Bitmap panel = this.panel;
         Point tap = touch;
         Log.i(TAG, "button tapped at " + tap);
         mainThread.post(() -> run(() -> {
@@ -215,9 +219,13 @@ final class Plugin {
                 closePopover();
                 return;
             }
-            popover = new Popover(context, tap, divisions, style,
+            long begin = System.nanoTime();
+            popover = new Popover(context, tap, panel, divisions, style,
                     settings -> post(() -> choose(settings[0], settings[1])));
+            long drawn = System.nanoTime();
             popover.open();
+            Log.i(TAG, "popover: " + millis(drawn - begin) + " to draw, "
+                    + millis(System.nanoTime() - drawn) + " to open");
         }));
     }
 
@@ -236,6 +244,7 @@ final class Plugin {
         this.divisions = isAllowed ? divisions : 0;
         this.style = style;
         showButton();
+        panel = Popover.drawPanel(this.divisions, style);
         Log.i(TAG, "divisions " + this.divisions + ", style " + style);
         if (!isAllowed) {
             showDialog("Line Snap needs to read and change the note");

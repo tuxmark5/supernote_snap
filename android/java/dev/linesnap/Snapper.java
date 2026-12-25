@@ -33,8 +33,11 @@ final class Snapper {
     static native int[] place(
             int x, int y, int rotation, int screenWidth, int screenHeight);
 
-    /** The pixels of the panel to choose settings with; the last two are from `place`. */
-    static native int[] panel(int divisions, int style, int isRight, int pointer);
+    /** The pixels of the panel to choose settings with, with empty space at both sides for the pointer. */
+    static native int[] panel(int divisions, int style);
+
+    /** The pixels of that space at one side, as tall as the panel; takes the last two values of `place`. */
+    static native int[] pointer(int isRight, int y);
 
     /** The divisions and style after a tap on the panel, or null. */
     static native int[] tap(float x, float y, int divisions, int style);
