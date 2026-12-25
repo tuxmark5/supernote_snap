@@ -54,7 +54,7 @@ def main [
     pack-apk $tools $platform android/AndroidManifest.xml $stage ($bundle | path join app.npk)
 
     cp android/bundle.js ($bundle | path join supernote_snap.bundle)
-    cp PluginConfig.json assets/icon_off.png assets/icon_on.png $bundle
+    cp PluginConfig.json assets/icon_off.png assets/icon_grid.png assets/icon_half.png $bundle
 
     let plugin = $out | path join supernote_snap.snplg
     do { cd $bundle; ^zip -qr $plugin . }

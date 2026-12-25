@@ -11,10 +11,10 @@ public abstract class HostCommonAPI {
     public static HostCommonAPI getInstance() { throw new AssertionError(); }
     public abstract void batchUpdatePageElements(PluginAppAPI app, List<Integer> delete,
             ReadableArray insert, int page, Integer layer, RequestHostCallback callback);
-    public abstract void generateNoteTemplatePng(PluginAppAPI app, String note, int page, String png,
-            RequestHostCallback callback);
     public abstract void getCurrentFilePath(PluginAppAPI app, RequestHostCallback callback);
     public abstract void getCurrentPageNum(PluginAppAPI app, RequestHostCallback callback);
+    public abstract void getPageSize(PluginAppAPI app, String note, int page,
+            RequestHostCallback callback);
     public abstract void saveCurrentNote(PluginAppAPI app, RequestHostCallback callback);
     public abstract void registerPenUpListener(PluginAppAPI app, double id, String event, int order)
             throws Throwable;

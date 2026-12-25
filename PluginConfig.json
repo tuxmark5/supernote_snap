@@ -1,9 +1,9 @@
 {
   "name": "Line Snap",
-  "desc": "Snaps horizontal and vertical lines to the grid of the template",
+  "desc": "Snaps horizontal and vertical lines to the 5 mm grid or half of it",
   "iconPath": "/icon_off.png",
-  "versionName": "0.2.4",
-  "versionCode": "9",
+  "versionName": "0.3.0",
+  "versionCode": "10",
   "pluginID": "1adkbh3m5ko3fuxs",
   "pluginKey": "supernote_snap",
   "jsMainPath": "index",

@@ -1,4 +1,4 @@
-//! Snaps strokes to the grid of a note template.
+//! Snaps strokes to the grid of the 5 mm template.
 
 /**************************************************************************************************/
 

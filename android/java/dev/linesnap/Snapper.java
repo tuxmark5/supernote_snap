@@ -8,9 +8,9 @@ final class Snapper {
 
     private Snapper() {}
 
-    /** Takes the grid from a PNG of the template; returns its size, or null if there is none. */
-    static native String loadGrid(String path);
-
-    /** Takes a stroke as x, y, x, y…; returns the ends of the line in the same form, or null. */
-    static native int[] snap(int[] stroke);
+    /**
+     * Takes a stroke as x, y, x, y…, the size of the page and into how many parts to divide the cells of
+     * the grid. Returns the ends of the line in the same form, or null.
+     */
+    static native int[] snap(int[] stroke, int width, int height, int divisions);
 }

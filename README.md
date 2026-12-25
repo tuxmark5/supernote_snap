@@ -1,17 +1,21 @@
 # supernote_snap
 
-A plugin for Supernote tablets that turns hand-drawn lines into exactly horizontal or vertical ones,
-which start and end where the lines of the template's grid cross. Written in Rust with a bit of Java,
-without React Native code.
+A plugin for the Supernote Nomad that turns hand-drawn lines into exactly horizontal or vertical ones,
+aligned with the 5 mm grid template. Written in Rust with a bit of Java, without React Native code.
 
 ## Use
 
-Tap *Line Snap* to turn it on or off; its icon is inverted while it is on. It starts out under *Plugins*:
-to have it on the toolbar itself, add it there with *Customize Toolbar*.
+Tap *Line Snap* to go through its modes, which its icon shows:
 
-While it is on, a stroke that is nearly
-straight and nearly horizontal or vertical snaps once the pen is lifted; anything else stays as drawn.
-The page needs a template with a solid grid, like the 5 mm or 10 mm one.
+1. off
+2. grid: lines start and end where the lines of the template cross
+3. half grid: also halfway between them, in the middle of cells
+
+It starts out under *Plugins*: to have it on the toolbar itself, add it there with *Customize Toolbar*.
+
+While it is on, a stroke that is nearly straight and nearly horizontal or vertical snaps once the pen is
+lifted; anything else stays as drawn. The positions are those of the 5 mm template, whatever template the
+page has.
 
 ## Build
 

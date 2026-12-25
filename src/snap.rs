@@ -8,10 +8,13 @@ const MAX_BEND: f64 = 0.08;
 /// The steepest slope off an axis that still counts: about 17 degrees.
 const MAX_SLOPE: f64 = 0.3;
 
-/// The bend in pixels that is always fine, as a tremble exceeds `MAX_BEND` on short strokes.
+/// The most that `MIN_BEND` allows, relative to the length of the stroke.
+const MAX_SHORT_BEND: f64 = 0.3;
+
+/// The bend in pixels that is fine even if it exceeds `MAX_BEND`, as short strokes tremble too.
 const MIN_BEND: f64 = 10.0;
 
-/// The shortest stroke that counts, relative to the distance between grid lines.
+/// The shortest stroke that counts, relative to the distance between positions.
 const MIN_LENGTH: f64 = 0.6;
 
 /**************************************************************************************************/
@@ -24,17 +27,17 @@ pub struct Point {
 
 /**************************************************************************************************/
 
-/// The horizontal or vertical line between two grid intersections that a stroke stands for, if any.
+/// The horizontal or vertical line between two points of the grid that a stroke stands for, if any.
 pub fn snap(stroke: &[Point], grid: &Grid) -> Option<[Point; 2]> {
     let (&a, &b) = (stroke.first()?, stroke.last()?);
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length = dx.hypot(dy);
 
-    if length < grid.pitch() * MIN_LENGTH {
+    if length < grid.pitch * MIN_LENGTH {
         return None;
     }
 
-    let max_bend = (length * MAX_BEND).max(MIN_BEND);
+    let max_bend = (length * MAX_BEND).max(MIN_BEND.min(length * MAX_SHORT_BEND));
     let is_straight = stroke
         .iter()
         .all(|p| ((p.x - a.x) * dy - (p.y - a.y) * dx).abs() / length <= max_bend);
@@ -77,12 +80,14 @@ fn nearest(positions: &[f64], to: f64) -> f64 {
 mod tests {
     use super::*;
 
-    fn grid() -> Grid {
-        let positions: Vec<_> = (0..20).map(|i| 22.0 + 59.0 * i as f64).collect();
+    fn grid(divisions: u32) -> Grid {
+        let pitch = 59.0 / f64::from(divisions);
+        let positions: Vec<_> = (0..20 * divisions).map(|i| 22.0 + pitch * f64::from(i)).collect();
 
         Grid {
             columns: positions.clone(),
             rows: positions,
+            pitch,
         }
     }
 
@@ -110,14 +115,14 @@ mod tests {
         let horizontal = stroke((90.0, 130.0), (430.0, 155.0), 8.0);
 
         assert_eq!(
-            snap(&horizontal, &grid()),
+            snap(&horizontal, &grid(1)),
             line((81.0, 140.0), (435.0, 140.0))
         );
 
         let vertical = stroke((150.0, 600.0), (130.0, 210.0), 0.0);
 
         assert_eq!(
-            snap(&vertical, &grid()),
+            snap(&vertical, &grid(1)),
             line((140.0, 612.0), (140.0, 199.0))
         );
     }
@@ -127,28 +132,37 @@ mod tests {
         let (a, b) = ((76.0, 148.0), (141.0, 142.0));
         let snapped = line((81.0, 140.0), (140.0, 140.0));
 
-        assert_eq!(snap(&stroke(a, b, -8.0), &grid()), snapped);
-        assert_eq!(snap(&stroke(a, b, -14.0), &grid()), None);
+        assert_eq!(snap(&stroke(a, b, -8.0), &grid(1)), snapped);
+        assert_eq!(snap(&stroke(a, b, -14.0), &grid(1)), None);
+    }
+
+    #[test]
+    fn snaps_to_the_middle_of_cells() {
+        let middle = stroke((83.0, 172.0), (112.0, 167.0), 2.0);
+        assert_eq!(snap(&middle, &grid(2)), line((81.0, 169.5), (110.5, 169.5)));
+
+        let arc = stroke((83.0, 172.0), (112.0, 167.0), 12.0);
+        assert_eq!(snap(&arc, &grid(2)), None);
     }
 
     #[test]
     fn leaves_the_rest_alone() {
         assert_eq!(
-            snap(&stroke((0.0, 0.0), (300.0, 300.0), 0.0), &grid()),
+            snap(&stroke((0.0, 0.0), (300.0, 300.0), 0.0), &grid(1)),
             None
         );
 
         assert_eq!(
-            snap(&stroke((0.0, 0.0), (400.0, 0.0), 100.0), &grid()),
+            snap(&stroke((0.0, 0.0), (400.0, 0.0), 100.0), &grid(1)),
             None
         );
 
         assert_eq!(
-            snap(&stroke((80.0, 80.0), (100.0, 80.0), 0.0), &grid()),
+            snap(&stroke((80.0, 80.0), (100.0, 80.0), 0.0), &grid(1)),
             None
         );
 
-        assert_eq!(snap(&[], &grid()), None);
+        assert_eq!(snap(&[], &grid(1)), None);
     }
 }
 

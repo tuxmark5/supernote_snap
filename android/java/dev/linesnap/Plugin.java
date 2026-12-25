@@ -4,6 +4,7 @@ import android.graphics.Point;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
+import android.util.SizeF;
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.PromiseImpl;
 import com.facebook.react.bridge.ReactApplicationContext;
@@ -44,7 +45,6 @@ final class Plugin {
         "plugin.permission.FILE:READ", "plugin.permission.FILE:WRITE"
     };
     private static final int BUTTON = 100;
-    private static final String[] BUTTON_ICONS = {"icon.png", "icon_2.png"};
     private static final int SIDE_BUTTON = 1;
     private static final int STROKE = 0;
     private static final int GEOMETRY = 700;
@@ -59,10 +59,30 @@ final class Plugin {
     private Handler handler;
 
     private final Runnable save = () -> run(this::saveNote);
-    private boolean enabled = false;
-    /** The page that Rust has looked for a grid on, and whether there is one. */
-    private String gridPage;
-    private boolean hasGrid = false;
+    private Mode mode = Mode.OFF;
+
+    /** What the button goes through. */
+    private enum Mode {
+        OFF("icon_off.png", "icon.png", 0),
+        GRID("icon_grid.png", "icon_2.png", 1),
+        HALF_GRID("icon_half.png", "icon_3.png", 2);
+
+        final String icon;
+        /** The file that the button is registered with in this mode; see `showButton`. */
+        final String buttonIcon;
+        /** Into how many parts to divide the cells of the grid. */
+        final int divisions;
+
+        Mode(String icon, String buttonIcon, int divisions) {
+            this.icon = icon;
+            this.buttonIcon = buttonIcon;
+            this.divisions = divisions;
+        }
+
+        Mode next() {
+            return values()[(ordinal() + 1) % values().length];
+        }
+    }
 
     private interface Task {
         void run() throws Throwable;
@@ -120,22 +140,22 @@ final class Plugin {
     }
 
     /**
-     * Shows whether snapping is on. A new path makes the note app redraw its toolbar, but there it reads
-     * the path that it already had, so both files get the icon. `modifyButton` would not redraw at all.
+     * Shows the mode. A new path makes the note app redraw its toolbar, but there it reads
+     * the path that it already had, so all files get the icon. `modifyButton` would not redraw at all.
      */
     private void showButton() throws IOException {
         Path folder = Paths.get(app.getPluginPath());
-        Path icon = folder.resolve(enabled ? "icon_on.png" : "icon_off.png");
-        for (String name : BUTTON_ICONS) {
-            Path copy = folder.resolve(name + ".new");
+        Path icon = folder.resolve(mode.icon);
+        for (Mode each : Mode.values()) {
+            Path copy = folder.resolve(each.buttonIcon + ".new");
             Files.copy(icon, copy, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(copy, folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+            Files.move(copy, folder.resolve(each.buttonIcon), StandardCopyOption.REPLACE_EXISTING);
         }
 
         WritableMap button = Arguments.createMap();
         button.putInt("id", BUTTON);
         button.putString("name", "Line Snap");
-        button.putString("icon", folder.resolve(BUTTON_ICONS[enabled ? 1 : 0]).toString());
+        button.putString("icon", folder.resolve(mode.buttonIcon).toString());
         button.putInt("showType", 0);
 
         WritableArray apps = Arguments.createArray();
@@ -176,13 +196,13 @@ final class Plugin {
     private void onButton() throws IOException {
         String problem;
         try {
-            problem = toggle();
+            problem = switchMode();
         } catch (Throwable error) {
             Log.e(TAG, "failed", error);
             problem = "Line Snap failed: " + error.getMessage();
         }
         showButton();
-        Log.i(TAG, enabled ? "on" : "off");
+        Log.i(TAG, "mode " + mode);
         if (problem != null) {
             showDialog(problem);
         }
@@ -201,28 +221,23 @@ final class Plugin {
     }
 
     /** Returns what the user should know, if anything. */
-    private String toggle() throws Exception {
-        if (enabled) {
-            enabled = false;
-            return null;
-        }
+    private String switchMode() throws Exception {
+        Mode next = mode.next();
         for (String permission : PERMISSIONS) {
-            if (!isAllowed(permission)) {
+            if (next != Mode.OFF && !isAllowed(permission)) {
+                mode = Mode.OFF;
                 return "Line Snap needs to read and change the note";
             }
         }
-        // The template may have changed in the meantime.
-        gridPage = null;
-        loadGrid(currentPath(), currentPage());
-        enabled = true;
-        return hasGrid ? null : "Line Snap is on, but this page has no grid to snap to";
+        mode = next;
+        return null;
     }
 
     private void onPenUp(String[] uuids) {
         for (String uuid : uuids) {
             try {
                 Element element = app.getTrail(uuid);
-                if (enabled && element != null) {
+                if (mode != Mode.OFF && element != null) {
                     snap(element);
                 }
             } catch (Throwable error) {
@@ -241,14 +256,15 @@ final class Plugin {
 
         long begin = System.nanoTime();
         int page = currentPage();
-        loadGrid(currentPath(), page);
+        SizeF size = pageSize(currentPath(), page);
         long located = System.nanoTime();
-        int[] line = Snapper.snap(stroke.getPoints());
+        int[] line = Snapper.snap(stroke.getPoints(), (int) size.getWidth(),
+                (int) size.getHeight(), mode.divisions);
         long snapped = System.nanoTime();
 
         int number = element.getTrailNumInPage();
         int layer = element.getLayerNum();
-        String about = "#" + number + ", page " + page + ", layer " + layer + ", pen "
+        String about = "#" + number + ", " + mode + ", page " + page + " of " + size + ", layer " + layer + ", pen "
                 + stroke.getPenType() + ", width " + element.getThickness() + ", "
                 + stroke.getPoints().length / 2 + " points; " + millis(located - begin)
                 + " to locate, " + millis(snapped - located) + " to snap";
@@ -292,25 +308,16 @@ final class Plugin {
                 + millis(System.nanoTime() - snapped) + " to replace");
     }
 
-    private void loadGrid(String path, int page) throws Exception {
-        String key = path + "#" + page;
-        if (key.equals(gridPage)) {
-            return;
-        }
-        String png = app.getPluginPath() + "/template.png";
-        Request render = callback -> HostCommonAPI.getInstance()
-                .generateNoteTemplatePng(app, path, page, png, callback);
+    private SizeF pageSize(String path, int page) throws Exception {
+        Request get = callback ->
+                HostCommonAPI.getInstance().getPageSize(app, path, page, callback);
         try {
-            request("generateNoteTemplatePng", render);
+            return (SizeF) request("getPageSize", get);
         } catch (IllegalStateException error) {
             // The file does not have a new page until it is saved.
             saveNote();
-            request("generateNoteTemplatePng", render);
+            return (SizeF) request("getPageSize", get);
         }
-        String grid = Snapper.loadGrid(png);
-        hasGrid = grid != null;
-        gridPage = key;
-        Log.i(TAG, "grid: " + grid);
     }
 
     /**

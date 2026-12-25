@@ -5,7 +5,7 @@ JS and as much as sensible in Rust.
 
 ## Layout
 
-- `src/`: the Rust part. `grid.rs` finds the grid in a PNG of the template, `snap.rs` decides what a
+- `src/`: the Rust part. `grid.rs` has the positions of the 5 mm template, `snap.rs` decides what a
   stroke becomes, `android.rs` has the native methods of `Snapper.java`.
 - `android/java/`: `Plugin.java` talks to the plugin host, `SnapModule.java` starts and stops it.
 - `android/stubs/`: signatures of the host's classes, only to compile against.
@@ -35,14 +35,13 @@ and hands itself to the host. Requests go to `HostCommonAPI`, what the JS API ca
 
 ## Icons
 
-`assets/*.png` are made from the SVGs next to them: `magick -background none -density 384 icon_on.svg
--resize 48x48 icon_on.png`. The toolbar shows them at their own size, 48 pixels.
+`assets/*.png` are made from the SVGs next to them: `magick -background none -density 384 icon_grid.svg
+-resize 48x48 icon_grid.png`. The toolbar shows them at their own size, 48 pixels.
 
 ## Checks
 
 `cargo fmt --check`, `cargo clippy --all-targets`, `cargo test`, then `scripts/build.nu --install`.
 
-- `cargo run --example grid template.png` prints the grid it finds.
 - `adb logcat -s line-snap` tells what happened to each stroke.
 - The tablet's templates are in `/vendor/etc/notestyle`: 4 bytes of length, then Ratta's run-length
   encoding.
