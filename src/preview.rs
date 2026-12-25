@@ -260,6 +260,9 @@ impl Follower {
         stroke.update(options);
         self.show(stroke.pixels);
         let line = stroke.line?;
+        // The panel may have dropped parts of it, such as in a note that was just opened. Once it is added, the
+        // ink is emptied and `redo` repaints all of it.
+        self.fresh.push((now(), self.drawn.clone()));
         self.count = self.count.wrapping_add(1);
         self.settling.push(Settling::new(self.count, take(&mut self.drawn)));
 

@@ -44,10 +44,15 @@ and draws the snapped line into the ink layer of the display, both with `~/code/
 - Replacing strokes after the note app drew them does not work out. Plugins can only delete with the undo
   history intact by lasso, which selects strokes if they are inside as a whole but geometries as soon as
   they touch the area, so it takes crossing lines along. Nor can plugins trigger undo.
+- The list of files is upright, so the screen turns while a note opens. With the rotation of before, the preview
+  looks right but the line is added outside of the page and vanishes. Hence the `DisplayListener` in `LineTool`.
 - Plugins cannot tell whether an eraser is selected (`getPenInfo` has the last pen), so dragging one draws.
 - The note app allows the pen again at times, such as after a change of pens or pages, hence `updateWritable`
   whenever the pen comes near (`Event::Near`). It also does so 20 ms into the first stroke after the note was
-  opened or came back (`isOnResumePenDown`), so the same is repeated while a stroke is new.
+  opened or came back (`isOnResumePenDown`), which leaves a dot in the note even if it is blocked again soon.
+  The note app then redraws only the dot, so the line vanishes until the next full redraw. Hence
+  `LineTool.touchNote` sends it cancelled touches beforehand; it ignores them while the note loads. If the pen is faster, blocking it while a stroke is
+  new keeps it to that dot.
 - The preview is black for gray pens too: how gray ink is stored is not known.
 
 ### Fast lines
@@ -61,7 +66,8 @@ being drawn. All of this is needed for lines to neither blink, turn gray nor mis
   only settles after `Snapper.added`, and once the page has kept it for `SETTLE_TIME`.
 - Emptying the ink also cancels what the panel is still darkening or lightening, while its memory has it as done.
   `redo` repaints what was drawn or erased in the last 0.65 s (`Layer::redo`) each time. With 0.3 s, pieces of
-  erased lines stayed on the screen at times.
+  erased lines stayed on the screen at times. Finished lines are repainted as a whole: the first one in a note that
+  was just opened was partly invisible at times, for reasons unknown.
 - Do not turn pixels white (or dark gray) to have them darkened again: the panel sometimes carries that out in
   full, which left gaps in lines, some of them for good.
 - Holding lines back until the pen rests made them blink afterwards.
