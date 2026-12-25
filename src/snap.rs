@@ -9,7 +9,7 @@ const MAX_BEND: f64 = 0.08;
 const MAX_SLOPE: f64 = 0.3;
 
 /// The bend in pixels that is always fine, as a tremble exceeds `MAX_BEND` on short strokes.
-const MIN_BEND: f64 = 6.0;
+const MIN_BEND: f64 = 10.0;
 
 /// The shortest stroke that counts, relative to the distance between grid lines.
 const MIN_LENGTH: f64 = 0.6;
@@ -120,6 +120,15 @@ mod tests {
             snap(&vertical, &grid()),
             line((140.0, 612.0), (140.0, 199.0))
         );
+    }
+
+    #[test]
+    fn tolerates_a_bump_in_a_short_line_but_not_an_arc() {
+        let (a, b) = ((76.0, 148.0), (141.0, 142.0));
+        let snapped = line((81.0, 140.0), (140.0, 140.0));
+
+        assert_eq!(snap(&stroke(a, b, -8.0), &grid()), snapped);
+        assert_eq!(snap(&stroke(a, b, -14.0), &grid()), None);
     }
 
     #[test]
