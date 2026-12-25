@@ -42,16 +42,12 @@ def main [
     }
     cp target/aarch64-linux-android/release/libsupernote_snap.so $libs
 
-    let classes = $out | path join classes
-    let stubs = $out | path join stubs
     let react_jar = $react | path join classes.jar
-    (^javac --release 11 -encoding UTF-8 -classpath $'($jar):($react_jar)' -d $stubs
-        ...(glob android/stubs/**/*.java))
-    (^javac --release 11 -encoding UTF-8 -classpath $'($jar):($react_jar):($stubs)' -d $classes
-        ...(glob android/java/**/*.java))
-    (^($tools | path join d8) --release --min-api $API --lib $jar --classpath $react_jar
-        --classpath $stubs
-        --output $stage ...(glob ($classes | path join ** *.class)))
+    let stubs = $out | path join stubs
+    compile-java android/stubs $stubs [$jar $react_jar]
+    let classes = $out | path join classes
+    compile-java android/java $classes [$jar $react_jar $stubs]
+    make-dex $tools $classes $stage $jar [$react_jar $stubs]
 
     pack-apk $tools $platform android/AndroidManifest.xml $stage ($bundle | path join app.npk)
 
@@ -67,28 +63,43 @@ def main [
     }
 
     if $install {
-        let work = $out | path join installer
-        let installer = $work | path join installer.apk
-        mkdir ($work | path join stage)
-        (^javac --release 11 -encoding UTF-8 -classpath $jar -d ($work | path join classes)
-            ...(glob android/installer/java/**/*.java))
-        (^($tools | path join d8) --release --min-api $API --lib $jar
-            --output ($work | path join stage)
-            ...(glob ($work | path join classes ** *.class)))
-        (pack-apk $tools $platform android/installer/AndroidManifest.xml
-            ($work | path join stage) $installer)
-
-        # Only stays on the tablet for as long as it is needed.
-        ^adb install -r $installer
-        let result = (^adb shell am instrument -w
-            -e path /sdcard/MyStyle/supernote_snap.snplg
-            dev.plugininstaller/.Installer) | complete
-        ^adb uninstall dev.plugininstaller
-
-        if not ($result.stdout | str contains 'result=installed') {
-            error make { msg: $'the tablet did not install the plugin: ($result.stdout)' }
-        }
+        install-plugin $tools $platform $jar ($out | path join installer)
     }
+}
+
+# Installs what was pushed before, with an app that only stays on the tablet for as long as it is needed.
+def install-plugin [tools: path, platform: path, jar: path, work: path] {
+    let installer = $work | path join installer.apk
+    let classes = $work | path join classes
+    let stage = $work | path join stage
+    mkdir $stage
+
+    compile-java android/installer/java $classes [$jar]
+    make-dex $tools $classes $stage $jar []
+    pack-apk $tools $platform android/installer/AndroidManifest.xml $stage $installer
+
+    ^adb install -r $installer
+    let result = (^adb shell am instrument -w
+        -e path /sdcard/MyStyle/supernote_snap.snplg
+        dev.plugininstaller/.Installer) | complete
+    ^adb uninstall dev.plugininstaller
+
+    if not ($result.stdout | str contains 'result=installed') {
+        error make { msg: $'the tablet did not install the plugin: ($result.stdout)' }
+    }
+}
+
+# Compiles all sources in a folder.
+def compile-java [sources: path, classes: path, classpath: list<path>] {
+    (^javac --release 11 -encoding UTF-8 -classpath ($classpath | str join ':') -d $classes
+        ...(glob ($sources | path join ** *.java)))
+}
+
+# Turns classes into the classes.dex of an app. The classpath has what the tablet has already.
+def make-dex [tools: path, classes: path, stage: path, jar: path, classpath: list<path>] {
+    (^($tools | path join d8) --release --min-api $API --lib $jar
+        ...($classpath | each { [--classpath $in] } | flatten)
+        --output $stage ...(glob ($classes | path join ** *.class)))
 }
 
 # Makes a signed APK out of a folder with classes.dex and the like.

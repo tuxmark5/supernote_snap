@@ -39,7 +39,7 @@ pub fn icon(settings: Settings) -> Canvas {
         is_free: settings.is_free && settings.is_on(),
         ..settings
     };
-    draw_grid(&mut canvas, Frame { x: 0.0, y: 0.0, scale: 1.0 }, shown);
+    draw_grid(&mut canvas, Frame::default(), shown);
     canvas
 }
 
@@ -99,20 +99,19 @@ fn draw_grid(canvas: &mut Canvas, frame: Frame, settings: Settings) {
         return;
     }
 
-    let ends = if is_free {
-        [[from, to], [to, from]]
-    } else if divisions == 2 {
-        [[from, row], [to, row]]
-    } else {
-        canvas.rect(frame, [to - 3.0, from, 6.0, to - from + 3.0], 0.0, ink);
-        [[from, to], [to, from]]
+    let (corners, middles) = ([[from, to], [to, from]], [[from, row], [to, row]]);
+
+    let (line, ends) = match (is_free, divisions) {
+        (true, _) => (corners, corners),
+        (false, 2) => (middles, middles),
+
+        // Two lines that meet in a corner.
+        (false, _) => {
+            canvas.rect(frame, [to - 3.0, from, 6.0, to - from + 3.0], 0.0, ink);
+            (middles, corners)
+        }
     };
 
-    let line = if is_free {
-        ends
-    } else {
-        [[from, row], [to, row]]
-    };
     draw_line(canvas, frame, line, Style::Solid, ink);
 
     for end in ends {

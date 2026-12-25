@@ -110,7 +110,7 @@ pub fn place(x: f64, y: f64, screen_width: f64, screen_height: f64) -> Place {
 /// The panel with a row for the grid and one for the style. Has space for the pointer at both sides.
 pub fn draw(settings: Settings) -> Canvas {
     let mut canvas = Canvas::new(WIDTH, HEIGHT);
-    let whole = Frame { x: 0.0, y: 0.0, scale: 1.0 };
+    let whole = Frame::default();
 
     canvas.rect(whole, [MARGIN, 0.0, CARD_WIDTH, CARD_HEIGHT], CORNER, BLACK);
 
@@ -143,7 +143,7 @@ pub fn draw(settings: Settings) -> Canvas {
         }
 
         let half = ICON as f64 / 2.0;
-        let picture = Frame { x: x - half, y: y - half, scale: 1.0 };
+        let picture = Frame { x: x - half, y: y - half };
 
         choice.picture.draw(&mut canvas, picture);
     }
@@ -157,7 +157,7 @@ pub fn draw(settings: Settings) -> Canvas {
 /// the tap on the button.
 pub fn draw_pointer(pointer: Pointer) -> Canvas {
     let mut canvas = Canvas::new(MARGIN as usize, HEIGHT);
-    let whole = Frame { x: 0.0, y: 0.0, scale: 1.0 };
+    let whole = Frame::default();
     let (tip, line) = if pointer.is_right {
         (MARGIN - 8.0, 0.0)
     } else {

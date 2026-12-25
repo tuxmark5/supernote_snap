@@ -6,12 +6,11 @@ pub const WHITE: u8 = 255;
 
 /**************************************************************************************************/
 
-/// Part of a canvas with coordinates of its own.
-#[derive(Clone, Copy, Debug)]
+/// Where a part of a canvas begins that has coordinates of its own.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Frame {
     pub x: f64,
     pub y: f64,
-    pub scale: f64,
 }
 
 /**************************************************************************************************/
@@ -71,16 +70,16 @@ impl Canvas {
         is_inside: impl Fn(f64, f64) -> bool,
     ) {
         let rows = self.pixels.len() / self.width;
-        let first = |at: f64, offset: f64| (offset + at * frame.scale).floor().max(0.0) as usize;
+        let first = |at: f64, offset: f64| (offset + at).floor().max(0.0) as usize;
         let last = |at: f64, offset: f64, limit: usize| {
-            ((offset + at * frame.scale).ceil().max(0.0) as usize).min(limit)
+            ((offset + at).ceil().max(0.0) as usize).min(limit)
         };
 
         for row in first(y, frame.y)..last(y + height, frame.y, rows) {
             for column in first(x, frame.x)..last(x + width, frame.x, self.width) {
                 let is_covered = |x: f64, y: f64| {
                     let (x, y) = (column as f64 + x, row as f64 + y);
-                    is_inside((x - frame.x) / frame.scale, (y - frame.y) / frame.scale)
+                    is_inside(x - frame.x, y - frame.y)
                 };
 
                 // Shapes have no dents, so most pixels do not need all the samples.

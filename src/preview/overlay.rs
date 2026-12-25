@@ -104,7 +104,7 @@ impl Overlay {
             pixels.retain(|&(x, y, _)| added.binary_search(&(x, y)).is_err());
         }
 
-        let area = bounds(erased.iter().chain(&added));
+        let area = Rect::around(erased.iter().chain(&added));
         let time = now();
         self.fresh.retain(|(since, _)| is_recent(*since, time));
         self.fresh.push((time, added));
@@ -165,7 +165,7 @@ impl Overlay {
                 !is_dark
             });
 
-            self.refresh(bounds(&erased), erased);
+            self.refresh(Rect::around(&erased), erased);
         }
     }
 
@@ -202,7 +202,7 @@ impl Overlay {
         }
 
         // Usually the panel still has them. Large areas would only keep it from showing new pixels.
-        let area = bounds(pixels.iter().filter(|&&(x, y)| !self.layer.is_shown(x, y)));
+        let area = Rect::around(pixels.iter().filter(|&&(x, y)| !self.layer.is_shown(x, y)));
         self.refresh(area, Pixels::new());
 
         if is_wiped {
@@ -231,7 +231,7 @@ impl Overlay {
         pixels.retain(|&(x, y)| self.is_used(x, y));
         pixels.iter().for_each(|&(x, y)| self.layer.redo(x, y));
 
-        self.refresh(bounds(&pixels), Pixels::new());
+        self.refresh(Rect::around(&pixels), Pixels::new());
         self.gone.retain(|(since, _)| is_recent(*since, time));
         self.lighten(self.gone.iter().flat_map(|(_, pixels)| pixels).copied().collect());
     }
@@ -309,7 +309,7 @@ impl Overlay {
         }
 
         let erased: Pixels = pixels.iter().map(|&(x, y, _)| (x, y)).collect();
-        self.refresh(bounds(&erased), erased);
+        self.refresh(Rect::around(&erased), erased);
     }
 
     /// Has the panel show an area. It takes what was erased apart, as that needs more time.
@@ -324,7 +324,7 @@ impl Drop for Overlay {
     fn drop(&mut self) {
         for line in take(&mut self.settling) {
             let erased = self.erase(&line.pixels);
-            self.refresh(bounds(&erased), erased);
+            self.refresh(Rect::around(&erased), erased);
         }
 
         self.show(Pixels::new());
@@ -332,14 +332,6 @@ impl Drop for Overlay {
 }
 
 /**************************************************************************************************/
-
-/// The area around some pixels.
-fn bounds<'a>(pixels: impl IntoIterator<Item = &'a (i32, i32)>) -> Option<Rect> {
-    pixels
-        .into_iter()
-        .filter_map(|&(x, y)| Rect::new(x, y, x, y))
-        .reduce(Rect::join)
-}
 
 fn index(x: i32, y: i32) -> usize { (y * WIDTH + x) as usize }
 
