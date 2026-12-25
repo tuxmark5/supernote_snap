@@ -15,7 +15,7 @@ pub use crate::{
     grid::Grid,
     panel::Settings,
     snap::{Point, snap},
-    style::{Style, draw},
+    style::{Style, bars, draw},
 };
 
 /**************************************************************************************************/

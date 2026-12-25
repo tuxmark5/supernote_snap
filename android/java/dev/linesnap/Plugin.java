@@ -6,7 +6,6 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.util.Log;
-import android.util.SizeF;
 import android.view.MotionEvent;
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.PromiseImpl;
@@ -15,9 +14,8 @@ import com.facebook.react.bridge.ReadableArray;
 import com.facebook.react.bridge.ReadableMap;
 import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
-import com.ratta.supernote.plugincommon.data.common.trail.Element;
+import com.ratta.supernote.plugincommon.data.common.PenInfo;
 import com.ratta.supernote.plugincommon.data.common.trail.Geometry;
-import com.ratta.supernote.plugincommon.data.common.trail.Stroke;
 import com.ratta.supernote.plugincommon.error.PluginException;
 import com.ratta.supernote.plugincommon.response.PluginAPIResponse;
 import com.ratta.supernote.pluginlib.api.HostCommonAPI;
@@ -28,15 +26,16 @@ import com.ratta.supernote.pluginlib.callback.RattaDialogListener;
 import com.ratta.supernote.pluginlib.callback.RequestHostCallback;
 import com.ratta.supernote.pluginlib.core.PluginAppAPI;
 import com.ratta.supernote.pluginlib.modules.PluginModule;
+import com.ratta.supernote.pluginlib.utils.ConvertUtils;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.UUID;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -53,20 +52,16 @@ final class Plugin {
     private static final String[] BUTTON_ICONS = {"icon.png", "icon_2.png"};
     private static final int SOLID = 0;
     private static final int SIDE_BUTTON = 1;
-    private static final int STROKE = 0;
-    private static final int GEOMETRY = 700;
     private static final int MIN_PEN_WIDTH = 100;
     private static final int MARKER = 11;
     /** The thickness of the marker that `Snapper.draw` counts on. */
     private static final int MARKER_WIDTH = 100;
-    /** Coordinates in pixels of the page. */
-    private static final int PIXELS = 1;
-    /** How long to wait for another stroke before saving, in milliseconds. */
+    /** How long to wait for another line before saving, in milliseconds. */
     private static final int SAVE_DELAY = 2000;
 
     private final ReactApplicationContext context;
     private final PluginAppAPI app;
-    /** Does all the work, one thing at a time, as an update may renumber the elements of the page. */
+    /** Does what may take a while, one thing at a time. */
     private final HandlerThread thread = new HandlerThread(TAG);
     private Handler handler;
 
@@ -82,6 +77,7 @@ final class Plugin {
     /** Belongs to the main thread, unlike everything else. */
     private final Handler mainThread = new Handler(Looper.getMainLooper());
     private Popover popover;
+    private LineTool tool;
 
     private interface Task {
         void run() throws Throwable;
@@ -111,6 +107,17 @@ final class Plugin {
     void start() {
         thread.start();
         handler = new Handler(thread.getLooper());
+        tool = new LineTool(context, new LineTool.Listener() {
+            @Override
+            public void onStart() {
+                post(Plugin.this::readPen);
+            }
+
+            @Override
+            public void onLine(int[] line, PenInfo pen) {
+                post(() -> addLine(line, pen));
+            }
+        });
         // Hands itself to the host.
         new Events();
         post(() -> {
@@ -128,6 +135,7 @@ final class Plugin {
 
     void stop() {
         mainThread.post(this::closePopover);
+        mainThread.post(tool::stop);
         thread.quitSafely();
     }
 
@@ -190,8 +198,16 @@ final class Plugin {
             case "plugin_event":
                 if ("motion_event".equals(data.getString("type"))) {
                     ReadableMap motion = data.getMap("data");
-                    if (motion.getInt("action") == MotionEvent.ACTION_DOWN) {
-                        touch = new Point((int) motion.getDouble("x"), (int) motion.getDouble("y"));
+                    int action = motion.getInt("action");
+                    int x = (int) motion.getDouble("x");
+                    int y = (int) motion.getDouble("y");
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        touch = new Point(x, y);
+                    }
+                    long time = (long) motion.getDouble("eventTime");
+                    if (motion.getInt("toolType") == MotionEvent.TOOL_TYPE_STYLUS) {
+                        mainThread.post(() -> run(() -> tool.onPen(
+                                action, x, y, time, popover != null && popover.wasOpen())));
                     }
                 } else if ("event_pen_up".equals(data.getString("type"))) {
                     ReadableArray elements = data.getArray("data");
@@ -221,7 +237,17 @@ final class Plugin {
             }
             long begin = System.nanoTime();
             popover = new Popover(context, tap, panel, divisions, style,
-                    settings -> post(() -> choose(settings[0], settings[1])));
+                    new Popover.Listener() {
+                        @Override
+                        public void onChoice(int[] settings) {
+                            post(() -> choose(settings[0], settings[1]));
+                        }
+
+                        @Override
+                        public void onClose() {
+                            tool.updateWritable();
+                        }
+                    });
             long drawn = System.nanoTime();
             popover.open();
             Log.i(TAG, "popover: " + millis(drawn - begin) + " to draw, "
@@ -245,6 +271,9 @@ final class Plugin {
         this.style = style;
         showButton();
         panel = Popover.drawPanel(this.divisions, style);
+        int allowed = this.divisions;
+        Point button = touch;
+        mainThread.post(() -> tool.set(allowed, style, button));
         Log.i(TAG, "divisions " + this.divisions + ", style " + style);
         if (!isAllowed) {
             showDialog("Line Snap needs to read and change the note");
@@ -263,140 +292,77 @@ final class Plugin {
                 });
     }
 
+    /** The note app drew something after all. */
     private void onPenUp(String[] uuids) {
         for (String uuid : uuids) {
-            try {
-                Element element = app.getTrail(uuid);
-                if (divisions != 0 && element != null) {
-                    snap(element);
-                }
-            } catch (Throwable error) {
-                Log.e(TAG, "failed", error);
-            } finally {
-                app.removeTrail(uuid);
-            }
+            // The host keeps it until then.
+            app.removeTrail(uuid);
+        }
+        if (divisions != 0) {
+            Log.i(TAG, "the pen was not blocked");
+            mainThread.post(tool::updateWritable);
         }
     }
 
-    private void snap(Element element) throws Exception {
-        Stroke stroke = element.getStroke();
-        if (element.getType() != STROKE || stroke == null || stroke.getPoints() == null) {
-            return;
-        }
+    private void readPen() throws Exception {
+        PenInfo pen = (PenInfo) request("getPenInfo", callback ->
+                HostCommonAPI.getInstance().getPenInfo(app, callback));
+        mainThread.post(() -> tool.setPen(pen));
+    }
 
+    private void addLine(int[] line, PenInfo pen) throws Exception {
         long begin = System.nanoTime();
-        int page = currentPage();
-        SizeF size = pageSize(currentPath(), page);
-        long located = System.nanoTime();
-        int[] line = Snapper.snap(stroke.getPoints(), (int) size.getWidth(),
-                (int) size.getHeight(), divisions);
-        long snapped = System.nanoTime();
-
-        int number = element.getTrailNumInPage();
-        int layer = element.getLayerNum();
-        String about = "#" + number + ", divisions " + divisions + ", style " + style + ", page " + page + " of " + size + ", layer " + layer + ", pen "
-                + stroke.getPenType() + ", width " + element.getThickness() + ", "
-                + stroke.getPoints().length / 2 + " points; " + millis(located - begin)
-                + " to locate, " + millis(snapped - located) + " to snap";
-
-        if (line == null) {
-            Log.i(TAG, "left alone: " + about);
-            return;
-        }
-
-        Element created = new Element();
-        created.setUUID(UUID.randomUUID().toString());
-        created.setTrailNumInPage(1);
-        created.setPageNum(element.getPageNum());
-        created.setLayerNum(layer);
-        int width = Math.max(element.getThickness(), MIN_PEN_WIDTH);
-        if (style == SOLID) {
-            created.setType(GEOMETRY);
-            created.setGeometry(solid(line, stroke, width));
-        } else {
-            created.setType(STROKE);
-            created.setPointCoordType(PIXELS);
-            created.setThickness(MARKER_WIDTH);
-            created.setStroke(styled(line, stroke, width));
-        }
-
-        // The host looks elements up by their UUID.
-        app.addTrail(created);
-        try {
-            WritableArray insert = Arguments.createArray();
-            insert.pushMap(app.trail2Map(created));
-            request("batchUpdatePageElements", callback ->
-                    HostCommonAPI.getInstance().batchUpdatePageElements(
-                            app, Collections.singletonList(number), insert, page, layer, callback));
-        } finally {
-            app.removeTrail(created.getUUID());
-        }
+        int width = Math.max(pen.width, MIN_PEN_WIDTH);
+        WritableMap geometry =
+                ConvertUtils.geometry2Map(style == SOLID ? solid(line, pen, width) : styled(line, pen, width));
+        // Unlike the calls for elements, this one keeps the undo history.
+        request("insertGeometry", callback ->
+                HostCommonAPI.getInstance().insertGeometry(app, geometry, callback));
+        Log.i(TAG, "added " + Arrays.toString(line) + ": divisions " + divisions + ", style " + style
+                + ", pen " + pen.type + ", color " + pen.color + ", width " + pen.width + "; "
+                + millis(System.nanoTime() - begin));
+        mainThread.post(tool::updateWritable);
         handler.removeCallbacks(save);
         handler.postDelayed(save, SAVE_DELAY);
-
-        Log.i(TAG, "snapped to " + Arrays.toString(line) + ": " + about + ", "
-                + millis(System.nanoTime() - snapped) + " to replace");
     }
 
-    private static Geometry solid(int[] line, Stroke drawn, int width) {
+    private static Geometry solid(int[] line, PenInfo pen, int width) {
         Geometry geometry = new Geometry();
         geometry.setType("straightLine");
-        geometry.setPenColor(drawn.getPenColor());
+        geometry.setPenColor(pen.color);
         // Strokes and geometries number the pressure pen differently.
-        geometry.setPenType(drawn.getPenType() == 1 ? 16 : drawn.getPenType());
+        geometry.setPenType(pen.type == 1 ? 16 : pen.type);
         geometry.setPenWidth(width);
         geometry.setPoints(Arrays.asList(new Point(line[0], line[1]), new Point(line[2], line[3])));
         return geometry;
     }
 
-    /** One stroke, so that the eraser removes all of the line at once. */
-    private Stroke styled(int[] line, Stroke drawn, int width) {
-        int[] points = Snapper.draw(line, style, width);
-        short[] pressures = new short[points.length / 2];
-        Arrays.fill(pressures, (short) 2000);
-        boolean[] flags = new boolean[pressures.length];
-        Arrays.fill(flags, true);
-
-        Stroke stroke = new Stroke();
-        stroke.setPenColor(drawn.getPenColor());
-        stroke.setPenType(MARKER);
-        stroke.setPoints(points);
-        stroke.setPressures(pressures);
-        stroke.setFlagDraw(flags);
-        return stroke;
-    }
-
-    private SizeF pageSize(String path, int page) throws Exception {
-        Request get = callback ->
-                HostCommonAPI.getInstance().getPageSize(app, path, page, callback);
-        try {
-            return (SizeF) request("getPageSize", get);
-        } catch (IllegalStateException error) {
-            // The file does not have a new page until it is saved.
-            saveNote();
-            return (SizeF) request("getPageSize", get);
+    /** One path, so that the eraser removes all of the line at once. */
+    private Geometry styled(int[] line, PenInfo pen, int width) {
+        int[] path = Snapper.draw(line, style, width);
+        List<Point> points = new ArrayList<>();
+        for (int i = 0; i < path.length; i += 2) {
+            points.add(new Point(path[i], path[i + 1]));
         }
+
+        Geometry geometry = new Geometry();
+        geometry.setType("straightLine");
+        geometry.setPenColor(pen.color);
+        geometry.setPenType(MARKER);
+        geometry.setPenWidth(MARKER_WIDTH);
+        geometry.setPoints(points);
+        return geometry;
     }
 
     /**
-     * The note app keeps what plugins change in memory only. When the host dies it opens the note again,
-     * which brings back the strokes as they were drawn, unless the note was saved.
+     * The note app keeps what plugins add in memory only. When the host dies it opens the note again, which
+     * loses the lines unless the note was saved.
      */
     private void saveNote() throws Exception {
         long begin = System.nanoTime();
         request("saveCurrentNote", callback ->
                 HostCommonAPI.getInstance().saveCurrentNote(app, callback));
         Log.i(TAG, "saved in " + millis(System.nanoTime() - begin));
-    }
-
-    private String currentPath() throws Exception {
-        return (String) request("getCurrentFilePath", callback ->
-                HostCommonAPI.getInstance().getCurrentFilePath(app, callback));
-    }
-
-    private int currentPage() throws Exception {
-        return ((Number) request("getCurrentPageNum", callback ->
-                HostCommonAPI.getInstance().getCurrentPageNum(app, callback))).intValue();
     }
 
     private boolean isAllowed(String permission) throws Exception {

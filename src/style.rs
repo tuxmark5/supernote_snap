@@ -44,25 +44,89 @@ struct Bar {
 
 /**************************************************************************************************/
 
+/// The left, top, right and bottom of the bars that make up a horizontal or vertical line; none if it is
+/// solid.
+pub fn bars(line: [Point; 2], style: Style, thickness: f64) -> Vec<[f64; 4]> {
+    let rows = rows(thickness);
+
+    split(line, style, rows)
+        .into_iter()
+        .map(|bar| {
+            if is_horizontal(line) {
+                [bar.start, bar.top, bar.end, bar.top + rows]
+            } else {
+                [bar.top, bar.start, bar.top + rows, bar.end]
+            }
+        })
+        .collect()
+}
+
+/**************************************************************************************************/
+
 /// The path of a single stroke that looks like several bars, for a horizontal or vertical line.
 ///
 /// The note app cannot leave gaps in a stroke, but the thinnest marker only leaves a few specks where it
 /// passes once. So it goes over the bars until they are black and crosses the gaps a single time.
 pub fn draw(line: [Point; 2], style: Style, thickness: f64) -> Vec<Point> {
-    let [a, b] = line;
-    let is_horizontal = a.y == b.y;
-    let flip = |p: Point| {
-        if is_horizontal {
-            p
-        } else {
-            Point { x: p.y, y: p.x }
-        }
+    if style == Style::Solid {
+        return line.to_vec();
+    }
+
+    let rows = rows(thickness);
+    let across = if is_horizontal(line) {
+        line[0].y
+    } else {
+        line[0].x
     };
-    let (a, b) = (flip(a), flip(b));
+    let mut path = Vec::new();
+
+    for bar in split(line, style, rows) {
+        // Enters and leaves in the middle, for the shortest way between bars.
+        let middle = |x| Point { x, y: across.round() };
+
+        if style != Style::Double {
+            path.push(middle(bar.start));
+        }
+
+        fill(bar, rows as usize, &mut path);
+
+        if style != Style::Double {
+            path.extend([bar.start, bar.end].map(middle));
+        }
+    }
+
+    if !is_horizontal(line) {
+        path.iter_mut().for_each(|p| *p = flip(*p));
+    }
+
+    path
+}
+
+/**************************************************************************************************/
+
+fn is_horizontal(line: [Point; 2]) -> bool { line[0].y == line[1].y }
+
+/**************************************************************************************************/
+
+fn flip(p: Point) -> Point { Point { x: p.y, y: p.x } }
+
+/**************************************************************************************************/
+
+/// How many pixels thick to draw a bar.
+fn rows(thickness: f64) -> f64 { (thickness / UNITS_PER_PIXEL).round().max(2.0) }
+
+/**************************************************************************************************/
+
+/// The bars of a line, as if it was horizontal.
+fn split(line: [Point; 2], style: Style, rows: f64) -> Vec<Bar> {
+    let [a, b] = if is_horizontal(line) {
+        line
+    } else {
+        line.map(flip)
+    };
     let (start, end) = (a.x.min(b.x), a.x.max(b.x));
     let length = end - start;
 
-    let rows = (thickness / UNITS_PER_PIXEL).round().max(2.0);
     let top = (a.y - (rows - 1.0) / 2.0).round();
 
     let bar = |from: f64, to: f64| Bar {
@@ -71,8 +135,8 @@ pub fn draw(line: [Point; 2], style: Style, thickness: f64) -> Vec<Point> {
         top,
     };
 
-    let bars: Vec<_> = match style {
-        Style::Solid => return line.to_vec(),
+    match style {
+        Style::Solid => Vec::new(),
         Style::Dashed => {
             let (period, middles) = middles(length, DASHES_PER_CELL, rows / MAX_DASH_THICKNESS);
             let half = period * DASH_SHARE / 2.0;
@@ -91,26 +155,7 @@ pub fn draw(line: [Point; 2], style: Style, thickness: f64) -> Vec<Point> {
             let apart = (rows * (1.0 + DOUBLE_GAP) / 2.0).round();
             [top - apart, top + apart].map(|top| Bar { top, ..bar(0.0, length) }).to_vec()
         }
-    };
-
-    let mut path = Vec::new();
-
-    for bar in bars {
-        // Enters and leaves in the middle, for the shortest way between bars.
-        let middle = |x| Point { x, y: a.y.round() };
-
-        if style != Style::Double {
-            path.push(middle(bar.start));
-        }
-
-        fill(bar, rows as usize, &mut path);
-
-        if style != Style::Double {
-            path.extend([bar.start, bar.end].map(middle));
-        }
     }
-
-    path.into_iter().map(flip).collect()
 }
 
 /**************************************************************************************************/

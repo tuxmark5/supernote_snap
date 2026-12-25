@@ -15,13 +15,19 @@ final class Snapper {
     private Snapper() {}
 
     /**
-     * Takes a stroke as x, y, x, y… and the size of the page. Returns the ends of the line in the same form,
-     * or null.
+     * Takes where a stroke starts and ends as x, y, x, y and the size of the page. Returns the ends of the
+     * line in the same form, or null.
      */
     static native int[] snap(int[] stroke, int width, int height, int divisions);
 
     /** The path of a single thin stroke that draws such a line in a style other than solid. */
     static native int[] draw(int[] line, int style, int thickness);
+
+    /** The left, top, right and bottom of each bar of such a line; none if it is solid. */
+    static native int[] bars(int[] line, int style, int thickness);
+
+    /** Where a touch of the upright screen is on the screen as rotated, given its size as rotated. */
+    static native int[] turn(int x, int y, int rotation, int screenWidth, int screenHeight);
 
     static native int panelWidth();
 

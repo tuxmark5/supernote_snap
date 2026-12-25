@@ -24,6 +24,9 @@ final class Popover extends View {
     interface Listener {
         /** What `Snapper.tap` returned. */
         void onChoice(int[] settings);
+
+        /** The pen may write again if nothing else is against it. */
+        void onClose();
     }
 
     private final WindowManager windows;
@@ -90,7 +93,7 @@ final class Popover extends View {
     void close() {
         if (isOpen) {
             isOpen = false;
-            HandWriteClient.getInstance().sendWritable(true);
+            listener.onClose();
             try {
                 windows.removeViewImmediate(this);
             } catch (IllegalArgumentException error) {

@@ -8,7 +8,7 @@ use jni::{
 };
 
 use crate::{
-    Grid, Point, Settings, Style, draw,
+    Grid, Point, Settings, Style, bars, draw,
     panel::{self, Pointer},
     snap,
 };
@@ -25,23 +25,14 @@ pub extern "system" fn Java_dev_linesnap_Snapper_snap<'local>(
     divisions: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| -> Result<_> {
-        let mut values = vec![0; stroke.len(env)?];
-        stroke.get_region(env, 0, &mut values)?;
+        let stroke = to_points(env, &stroke)?;
 
-        let stroke: Vec<_> = values
-            .as_chunks()
-            .0
-            .iter()
-            .map(|&[x, y]| Point { x: x.into(), y: y.into() })
-            .collect();
+        let line = match stroke[..] {
+            [a, b] => to_grid(width, height, divisions).and_then(|grid| snap(a, b, &grid)),
+            _ => None,
+        };
 
-        let [width, height, divisions] = [width, height, divisions].map(|n| n.max(0) as u32);
-        let grid = Grid::new(width, height, divisions);
-
-        match grid.and_then(|grid| snap(&stroke, &grid)) {
-            Some(line) => points(env, &line),
-            None => Ok(JIntArray::default()),
-        }
+        line.map_or_else(|| Ok(JIntArray::default()), |line| points(env, &line))
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
@@ -75,6 +66,48 @@ pub extern "system" fn Java_dev_linesnap_Snapper_panelWidth<'local>(
     _class: JClass<'local>,
 ) -> jint {
     panel::WIDTH as jint
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_bars<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    line: JIntArray<'local>,
+    style: jint,
+    thickness: jint,
+) -> JIntArray<'local> {
+    env.with_env(|env| -> Result<_> {
+        let line = to_points(env, &line)?;
+        let bars = match line[..] {
+            [a, b] => bars([a, b], to_style(style), thickness.into()),
+            _ => Vec::new(),
+        };
+        let values: Vec<_> = bars.as_flattened().iter().map(|at| at.round() as jint).collect();
+        ints(env, &values)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_turn<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    x: jint,
+    y: jint,
+    quarters: jint,
+    width: jint,
+    height: jint,
+) -> JIntArray<'local> {
+    env.with_env(|env| {
+        let [x, y, width, height] = [x, y, width, height].map(f64::from);
+        let (x, y) = panel::turn(x, y, quarters.max(0) as u32, width, height);
+        ints(env, &[x, y].map(|at| at.round() as jint))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /**************************************************************************************************/
@@ -210,6 +243,27 @@ fn ints<'local>(env: &mut Env<'local>, values: &[jint]) -> Result<JIntArray<'loc
     let array = env.new_int_array(values.len())?;
     array.set_region(env, 0, values)?;
     Ok(array)
+}
+
+/**************************************************************************************************/
+
+fn to_points(env: &Env, values: &JIntArray) -> Result<Vec<Point>> {
+    let mut buffer = vec![0; values.len(env)?];
+    values.get_region(env, 0, &mut buffer)?;
+
+    Ok(buffer
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&[x, y]| Point { x: x.into(), y: y.into() })
+        .collect())
+}
+
+/**************************************************************************************************/
+
+fn to_grid(width: jint, height: jint, divisions: jint) -> Option<Grid> {
+    let [width, height, divisions] = [width, height, divisions].map(|n| n.max(0) as u32);
+    Grid::new(width, height, divisions)
 }
 
 /**************************************************************************************************/

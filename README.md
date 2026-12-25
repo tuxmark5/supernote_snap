@@ -1,6 +1,6 @@
 # supernote_snap
 
-A plugin for the Supernote Nomad that turns hand-drawn lines into exactly horizontal or vertical ones,
+A plugin for the Supernote Nomad that draws exactly horizontal and vertical lines,
 aligned with the 5 mm grid template. Written in Rust with a bit of Java, without React Native code.
 
 ## Use
@@ -17,10 +17,11 @@ the gaps.
 
 It starts out under *Plugins*: to have it on the toolbar itself, add it there with *Customize Toolbar*.
 
-While it is on, a stroke that is nearly straight and nearly horizontal or vertical snaps once the pen is
-lifted; anything else stays as drawn. Dashes and dots keep their places on the
-grid whatever the width of the pen. The positions are those of the 5 mm template, whatever template the
-page has.
+While it is on, the pen draws lines only: a preview shows the line between the nearest points of the grid,
+and lifting the pen adds it to the page, as one step to undo. Strokes that are too short, or too far from
+horizontal and vertical, add nothing. The erasers do not work either: turn it off to erase or write. Dashes
+and dots keep their places on the grid whatever the width of the pen. The positions are those of the 5 mm
+template, whatever template the page has.
 
 ## Build
 
