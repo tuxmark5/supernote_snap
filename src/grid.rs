@@ -1,3 +1,5 @@
+use crate::Point;
+
 /**************************************************************************************************/
 
 /// The distance between the lines of the 5 mm template, in pixels.
@@ -40,6 +42,23 @@ impl Grid {
             pitch,
         })
     }
+
+    /// The position that is closest.
+    pub fn snap(&self, p: Point) -> Point { Point { x: self.snap_x(p.x), y: self.snap_y(p.y) } }
+
+    pub fn snap_x(&self, x: f64) -> f64 { nearest(&self.columns, x) }
+
+    pub fn snap_y(&self, y: f64) -> f64 { nearest(&self.rows, y) }
+}
+
+/**************************************************************************************************/
+
+fn nearest(positions: &[f64], to: f64) -> f64 {
+    positions
+        .iter()
+        .copied()
+        .min_by(|a, b| (a - to).abs().total_cmp(&(b - to).abs()))
+        .unwrap_or(to)
 }
 
 /**************************************************************************************************/

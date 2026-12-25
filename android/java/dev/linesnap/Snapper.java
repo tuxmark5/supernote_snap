@@ -1,10 +1,11 @@
 package dev.linesnap;
 
-/**
- * The part in Rust. Settings are into how many parts to divide the cells of the grid, or 0 for off, whether
- * lines may go in any direction, whether taps on two points make a line, and the style: 0 is solid, 1 dashed, 2 dotted and 3 double.
- */
+/** The part in Rust. All settings that the user can choose are a single number, which only Rust understands. */
 final class Snapper {
+    /** The settings to begin with, with everything off. */
+    static final int OFF = 0;
+    /** What `tap` returns if it hit nothing. */
+    static final int NOTHING = -1;
     /** The width and height of `icon`. */
     static final int ICON_SIZE = 48;
 
@@ -20,45 +21,56 @@ final class Snapper {
     static native void stop(int session);
 
     /**
-     * Lets the pen draw lines, or not with 0 divisions. Takes the thickness in the units of notes and the
-     * rotation of the display. Busy means that the pen is needed for something else.
+     * Lets the pen draw lines, or not if the settings are off. Takes the thickness in the units of notes and
+     * the rotation of the display. Busy means that the pen is needed for something else.
      */
-    static native void set(int session, int divisions, boolean isFree, boolean isTapping, int style, int thickness, int rotation,
+    static native void set(int session, int settings, int thickness, int rotation,
             boolean isToolbarRight, boolean isBusy);
 
     /**
-     * Waits until the pen has drawn a line, showing it meanwhile. Returns its ends as x, y, x, y, then how
-     * long changes took to show, in microseconds: the median, the most, how many there were, and a number for `added`. Or nothing at
-     * all when the pen comes close, for the note app to be kept from writing. Null once the session is over;
-     * throws if the pen or the display are not available.
+     * Waits until the pen has drawn a line, showing it meanwhile. Returns what `Line` takes: a number for
+     * `added`, the ends as x, y, x, y, then how long changes took to show, in microseconds: the median, the
+     * most, and how many there were. Or nothing at all when the pen comes close, for the note app to be kept
+     * from writing. Null once the session is over; throws if the pen or the display are not available.
      */
     static native int[] nextEvent(int session);
 
     /** Has to follow each line, so that its preview can go. False if the note does not get it. */
     static native void added(int id, boolean isAdded);
 
-    /** The path of a single thin stroke that draws such a line in a style other than solid. */
-    static native int[] draw(int[] line, int style, int thickness);
+    /** The path of a single thin stroke that draws such a line, or null if the style is solid. */
+    static native int[] draw(int[] line, int settings, int thickness);
+
+    /** Whether strokes become lines. */
+    static native boolean isOn(int settings);
+
+    /** The same settings, but off. */
+    static native int turnOff(int settings);
+
+    /** For the log. */
+    static native String describe(int settings);
+
+    /** Whether a position of the upright screen is in the right half of the screen as turned. */
+    static native boolean isRight(int x, int y, int rotation);
 
     static native int panelWidth();
 
     /**
      * Where to open the panel for a button that was tapped at x and y of the upright screen, or -1 if that is
-     * not known. Takes the rotation of the display and its size as rotated. Returns the left of the panel, its
-     * top, 1 if the button is to the right of it, and how far down on it the pointer to the button is.
+     * not known. Takes the rotation of the display. Returns the left of the panel, its top, 1 if the button is
+     * to the right of it, and how far down on it the pointer to the button is.
      */
-    static native int[] place(
-            int x, int y, int rotation, int screenWidth, int screenHeight);
+    static native int[] place(int x, int y, int rotation);
 
     /** The pixels of the panel to choose settings with, with empty space at both sides for the pointer. */
-    static native int[] panel(int divisions, boolean isFree, boolean isTapping, int style);
+    static native int[] panel(int settings);
 
     /** The pixels of that space at one side, as tall as the panel; takes the last two values of `place`. */
     static native int[] pointer(int isRight, int y);
 
-    /** The divisions, 1 if lines may go in any direction, 1 if taps make lines, and the style after a tap on the panel, or null. */
-    static native int[] tap(float x, float y, int divisions, boolean isFree, boolean isTapping, int style);
+    /** The settings after a tap on the panel, or `NOTHING`. */
+    static native int tap(float x, float y, int settings);
 
     /** The pixels of the icon for the toolbar. */
-    static native int[] icon(int divisions, boolean isFree, boolean isTapping, int style);
+    static native int[] icon(int settings);
 }

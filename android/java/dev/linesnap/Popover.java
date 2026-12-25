@@ -3,11 +3,10 @@ package dev.linesnap;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Point;
 import android.graphics.PixelFormat;
+import android.graphics.Point;
 import android.os.SystemClock;
 import android.util.Log;
-import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -22,8 +21,7 @@ final class Popover extends View {
     private static final int BUTTON_DELAY = 700;
 
     interface Listener {
-        /** What `Snapper.tap` returned. */
-        void onChoice(int[] settings);
+        void onChoice(int settings);
 
         /** The pen may write again if nothing else is against it. */
         void onClose();
@@ -31,10 +29,7 @@ final class Popover extends View {
 
     private final WindowManager windows;
     private final Listener listener;
-    private final int divisions;
-    private final boolean isFree;
-    private final boolean isTapping;
-    private final int style;
+    private final int settings;
     private final int[] place;
     private final Bitmap panel;
     private final Bitmap pointer;
@@ -42,30 +37,24 @@ final class Popover extends View {
     private long closedOutside = Long.MIN_VALUE / 2;
 
     /** Takes a while, so better not when the user already waits. */
-    static Bitmap drawPanel(int divisions, boolean isFree, boolean isTapping, int style) {
-        return toBitmap(Snapper.panel(divisions, isFree, isTapping, style), Snapper.panelWidth());
+    static Bitmap drawPanel(int settings) {
+        return toBitmap(Snapper.panel(settings), Snapper.panelWidth());
     }
 
     /** Opens next to where the button was tapped, if that is known. The panel must be for the settings. */
-    Popover(Context context, Point tap, Bitmap panel, int divisions, boolean isFree, boolean isTapping, int style, Listener listener) {
+    Popover(Context context, Point tap, Bitmap panel, int settings, Listener listener) {
         super(context);
         windows = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-        this.divisions = divisions;
-        this.isFree = isFree;
-        this.isTapping = isTapping;
-        this.style = style;
+        this.settings = settings;
         this.listener = listener;
-        Point screen = new Point();
-        Display display = windows.getDefaultDisplay();
-        display.getRealSize(screen);
         place = Snapper.place(tap == null ? -1 : tap.x, tap == null ? -1 : tap.y,
-                display.getRotation(), screen.x, screen.y);
+                windows.getDefaultDisplay().getRotation());
         this.panel = panel;
         int[] pixels = Snapper.pointer(place[2], place[3]);
         pointer = toBitmap(pixels, pixels.length / panel.getHeight());
     }
 
-    private static Bitmap toBitmap(int[] pixels, int width) {
+    static Bitmap toBitmap(int[] pixels, int width) {
         return Bitmap.createBitmap(pixels, width, pixels.length / width, Bitmap.Config.ARGB_8888);
     }
 
@@ -103,7 +92,7 @@ final class Popover extends View {
             } catch (IllegalArgumentException error) {
                 // The host already did when it stopped the plugin. Must not take the host down: the note app
                 // would drop the button from the toolbar.
-                Log.i("line-snap", "the popover was gone");
+                Log.i(Plugin.TAG, "the popover was gone");
             }
         }
     }
@@ -120,10 +109,10 @@ final class Popover extends View {
             closedOutside = SystemClock.uptimeMillis();
             close();
         } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            int[] settings = Snapper.tap(event.getX(), event.getY(), divisions, isFree, isTapping, style);
-            if (settings != null) {
+            int chosen = Snapper.tap(event.getX(), event.getY(), settings);
+            if (chosen != Snapper.NOTHING) {
                 close();
-                listener.onChoice(settings);
+                listener.onChoice(chosen);
             }
         }
         return true;

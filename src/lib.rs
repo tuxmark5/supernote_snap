@@ -2,23 +2,29 @@
 
 /**************************************************************************************************/
 
-mod android;
-mod canvas;
-mod grid;
 pub mod panel;
 pub mod preview;
-#[cfg(all(feature = "replay", target_os = "android"))]
-mod replay;
+
+mod android;
+mod canvas;
+mod geometry;
+mod grid;
+mod icon;
+mod rotation;
+mod settings;
 mod snap;
 mod style;
 
 /**************************************************************************************************/
 
 pub use crate::{
+    geometry::{Line, Point},
     grid::Grid,
-    panel::Settings,
-    snap::{Point, connect, is_tap, snap, snap_point},
-    style::{Style, bars, draw},
+    icon::{ICON, icon},
+    rotation::Rotation,
+    settings::Settings,
+    snap::{connect, is_tap, snap},
+    style::{Style, UNITS_PER_PIXEL, bars, draw},
 };
 
 /**************************************************************************************************/

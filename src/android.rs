@@ -1,20 +1,24 @@
-//! The native methods of `Snapper`. Settings are divisions of the grid, whether lines
-//! may go in any direction, whether taps make lines, and a number for the style.
+//! The native methods of `Snapper`. Settings are numbers from `Settings::to_bits`.
 
 use std::time::Duration;
 
 use jni::{
     Env, EnvUnowned,
     errors::{Result, ThrowRuntimeExAndDefault},
-    objects::{JClass, JIntArray},
+    objects::{JClass, JIntArray, JString},
     sys::{jboolean, jfloat, jint},
 };
 
 use crate::{
-    Point, Settings, Style, draw,
+    Point, Rotation, Settings, Style, draw, icon,
     panel::{self, Pointer},
     preview::{self, Event, Finished, Options},
 };
+
+/**************************************************************************************************/
+
+/// What `tap` returns if it did not hit anything.
+const NOTHING: jint = -1;
 
 /**************************************************************************************************/
 
@@ -44,22 +48,18 @@ pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,
     session: jint,
-    divisions: jint,
-    is_free: jboolean,
-    is_tapping: jboolean,
-    style: jint,
+    settings: jint,
     thickness: jint,
     rotation: jint,
     is_toolbar_right: jboolean,
     is_busy: jboolean,
 ) {
-    let options = (divisions > 0).then(|| Options {
-        divisions: divisions as u32,
-        is_free,
-        is_tapping,
-        style: to_style(style),
+    let settings = to_settings(settings);
+
+    let options = settings.is_on().then(|| Options {
+        settings,
         thickness: thickness.into(),
-        rotation: rotation.max(0) as u32,
+        rotation: to_rotation(rotation),
         is_toolbar_right,
         is_busy,
     });
@@ -101,7 +101,8 @@ pub extern "system" fn Java_dev_linesnap_Snapper_nextEvent<'local>(
         let micros = |at: Option<&Duration>| at.map_or(0, |delay| delay.as_micros() as jint);
         let ends = line.iter().flat_map(|p| [p.x, p.y]).map(|at| at.round() as jint);
         let (median, most) = (micros(delays.get(delays.len() / 2)), micros(delays.last()));
-        let values: Vec<_> = ends.chain([median, most, delays.len() as jint, id]).collect();
+        let timing = [median, most, delays.len() as jint];
+        let values: Vec<_> = [id].into_iter().chain(ends).chain(timing).collect();
 
         ints(env, &values)
     })
@@ -115,16 +116,22 @@ pub extern "system" fn Java_dev_linesnap_Snapper_draw<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     line: JIntArray<'local>,
-    style: jint,
+    settings: jint,
     thickness: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| -> Result<_> {
+        let style = to_settings(settings).style;
+
+        if style == Style::Solid {
+            return Ok(JIntArray::default());
+        }
+
         let mut ends = [0; 4];
         line.get_region(env, 0, &mut ends)?;
         let [ax, ay, bx, by] = ends.map(f64::from);
         let line = [Point { x: ax, y: ay }, Point { x: bx, y: by }];
 
-        points(env, &draw(line, to_style(style), thickness.into()))
+        points(env, &draw(line, style, thickness.into()))
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
@@ -147,20 +154,20 @@ pub extern "system" fn Java_dev_linesnap_Snapper_place<'local>(
     _class: JClass<'local>,
     x: jint,
     y: jint,
-    quarters: jint,
-    width: jint,
-    height: jint,
+    rotation: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| {
-        let [x, y, width, height] = [x, y, width, height].map(f64::from);
+        let rotation = to_rotation(rotation);
+        let (width, height) = rotation.size();
+        let (width, height) = (f64::from(width), f64::from(height));
 
-        let (x, y) = if x < 0.0 {
-            (0.0, height / 2.0)
+        let button = if x < 0 {
+            Point { x: 0.0, y: height / 2.0 }
         } else {
-            panel::turn(x, y, quarters.max(0) as u32, width, height)
+            rotation.turn_upright(x, y)
         };
 
-        let place = panel::place(x, y, width, height);
+        let place = panel::place(button.x, button.y, width, height);
         let pointer = place.pointer;
 
         ints(
@@ -182,18 +189,10 @@ pub extern "system" fn Java_dev_linesnap_Snapper_place<'local>(
 pub extern "system" fn Java_dev_linesnap_Snapper_panel<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
-    divisions: jint,
-    is_free: jboolean,
-    is_tapping: jboolean,
-    style: jint,
+    settings: jint,
 ) -> JIntArray<'local> {
-    env.with_env(|env| {
-        ints(
-            env,
-            &panel::draw(to_settings(divisions, is_free, is_tapping, style)).to_argb(),
-        )
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
+    env.with_env(|env| ints(env, &panel::draw(to_settings(settings)).to_argb()))
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /**************************************************************************************************/
@@ -218,75 +217,82 @@ pub extern "system" fn Java_dev_linesnap_Snapper_pointer<'local>(
 pub extern "system" fn Java_dev_linesnap_Snapper_icon<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
-    divisions: jint,
-    is_free: jboolean,
-    is_tapping: jboolean,
-    style: jint,
+    settings: jint,
 ) -> JIntArray<'local> {
-    env.with_env(|env| {
-        ints(
-            env,
-            &panel::icon(to_settings(divisions, is_free, is_tapping, style)).to_argb(),
-        )
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
+    env.with_env(|env| ints(env, &icon(to_settings(settings)).to_argb()))
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /**************************************************************************************************/
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_linesnap_Snapper_tap<'local>(
-    mut env: EnvUnowned<'local>,
+    _env: EnvUnowned<'local>,
     _class: JClass<'local>,
     x: jfloat,
     y: jfloat,
-    divisions: jint,
-    is_free: jboolean,
-    is_tapping: jboolean,
-    style: jint,
-) -> JIntArray<'local> {
-    env.with_env(|env| {
-        match panel::tap(
-            x.into(),
-            y.into(),
-            to_settings(divisions, is_free, is_tapping, style),
-        ) {
-            Some(chosen) => ints(
-                env,
-                &[
-                    chosen.divisions as jint,
-                    chosen.is_free.into(),
-                    chosen.is_tapping.into(),
-                    chosen.style as jint,
-                ],
-            ),
-            None => Ok(JIntArray::default()),
-        }
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
+    settings: jint,
+) -> jint {
+    let chosen = panel::tap(x.into(), y.into(), to_settings(settings));
+    chosen.map_or(NOTHING, to_int)
 }
 
 /**************************************************************************************************/
 
-fn to_settings(divisions: jint, is_free: jboolean, is_tapping: jboolean, style: jint) -> Settings {
-    Settings {
-        divisions: divisions.max(0) as u32,
-        is_free,
-        is_tapping,
-        style: to_style(style),
-    }
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_isOn<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    settings: jint,
+) -> jboolean {
+    to_settings(settings).is_on()
 }
 
 /**************************************************************************************************/
 
-fn to_style(number: jint) -> Style {
-    [Style::Solid, Style::Dashed, Style::Dotted, Style::Double]
-        .into_iter()
-        .find(|&style| style as jint == number)
-        .unwrap_or(Style::Solid)
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_turnOff<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    settings: jint,
+) -> jint {
+    to_int(Settings { divisions: 0, ..to_settings(settings) })
 }
 
 /**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_describe<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    settings: jint,
+) -> JString<'local> {
+    env.with_env(|env| JString::from_str(env, format!("{:?}", to_settings(settings))))
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_isRight<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    x: jint,
+    y: jint,
+    rotation: jint,
+) -> jboolean {
+    let rotation = to_rotation(rotation);
+    let (width, _) = rotation.size();
+    rotation.turn_upright(x, y).x > f64::from(width) / 2.0
+}
+
+/**************************************************************************************************/
+
+fn to_int(settings: Settings) -> jint { settings.to_bits() as jint }
+
+fn to_rotation(quarters: jint) -> Rotation { Rotation::new(quarters.max(0) as u32) }
+
+fn to_settings(number: jint) -> Settings { Settings::from_bits(number as u32) }
 
 /// An array of x, y, x, y…
 fn points<'local>(env: &mut Env<'local>, points: &[Point]) -> Result<JIntArray<'local>> {

@@ -1,7 +1,6 @@
 package dev.linesnap;
 
 import android.app.ActivityManager;
-import android.app.Instrumentation;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -15,12 +14,9 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
-import android.view.InputDevice;
-import android.view.MotionEvent;
 import android.view.WindowManager;
 import com.ratta.supernote.eventlibrary.HandWriteClient;
 import com.ratta.supernote.plugincommon.data.common.PenInfo;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -28,9 +24,7 @@ import java.util.List;
  * follow it, then reports the line. Belongs to the main thread.
  */
 final class LineTool {
-    private static final String TAG = "line-snap";
     private static final String NOTE_ACTIVITY = "NoteInsidePagesActivity";
-    private static final int MIN_THICKNESS = 100;
     /** How often to check whether the note is still in front, in milliseconds. */
     private static final int WATCH_INTERVAL = 1000;
     /** The same while something else is in front, to be done with `touchNote` before the pen comes. */
@@ -46,8 +40,8 @@ final class LineTool {
         /** The pen touches the page; to call `setPen` in time. */
         void onStart();
 
-        /** Has to call `Snapper.added` with the id. */
-        void onLine(int id, int[] line, PenInfo pen);
+        /** Has to call `Snapper.added` afterwards. */
+        void onLine(Line line, PenInfo pen);
 
         /** The screen turned, and the toolbar with it. */
         void onTurn();
@@ -85,10 +79,7 @@ final class LineTool {
         }
     };
     private int rotation;
-    private int divisions;
-    private boolean isFree;
-    private boolean isTapping;
-    private int style;
+    private int settings = Snapper.OFF;
     private boolean isBusy;
     private boolean isInNote;
     private boolean isToolbarRight;
@@ -110,32 +101,19 @@ final class LineTool {
         displays.registerDisplayListener(rotated, mainThread);
         context.registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
         // Opens nothing until there are settings to draw lines with.
-        Thread follower = new Thread(this::follow, TAG + "-pen");
+        Thread follower = new Thread(this::follow, Plugin.TAG + "-pen");
         follower.setDaemon(true);
         follower.start();
     }
 
-    void set(int divisions, boolean isFree, boolean isTapping, int style, Point button) {
-        this.divisions = divisions;
-        this.isFree = isFree;
-        this.isTapping = isTapping;
-        this.style = style;
+    /** Takes where the button is on the upright screen, if that is known. */
+    void set(int settings, Point button) {
+        this.settings = settings;
         if (button != null) {
-            // That is a position on the upright screen.
-            Point screen = new Point();
-            display.getRealSize(screen);
-            boolean isUpright = screen.x < screen.y;
-            int width = isUpright ? screen.x : screen.y;
-            int height = isUpright ? screen.y : screen.x;
-            switch (display.getRotation()) {
-                case 0: isToolbarRight = button.x > width / 2; break;
-                case 1: isToolbarRight = button.y > height / 2; break;
-                case 2: isToolbarRight = button.x < width / 2; break;
-                default: isToolbarRight = button.y < height / 2; break;
-            }
+            isToolbarRight = Snapper.isRight(button.x, button.y, display.getRotation());
         }
         mainThread.removeCallbacks(watch);
-        if (divisions == 0) {
+        if (!Snapper.isOn(settings)) {
             isInNote = false;
             update();
             updateWritable();
@@ -160,19 +138,19 @@ final class LineTool {
 
     /** Has to be called whenever something else may have allowed the pen to write. */
     void updateWritable() {
-        HandWriteClient.getInstance().sendWritable(divisions == 0 || !isInNote);
+        HandWriteClient.getInstance().sendWritable(!isActive());
     }
 
     void onPenDown() {
         isUntouched = false;
         mainThread.removeCallbacks(touchNote);
-        if (divisions != 0 && isInNote) {
+        if (isActive()) {
             listener.onStart();
         }
     }
 
     void stop() {
-        divisions = 0;
+        settings = Snapper.OFF;
         mainThread.removeCallbacks(watch);
         mainThread.removeCallbacks(touchNote);
         context.unregisterReceiver(screenOn);
@@ -181,8 +159,13 @@ final class LineTool {
         HandWriteClient.getInstance().sendWritable(true);
     }
 
+    /** Whether the pen draws lines. */
+    private boolean isActive() {
+        return isInNote && Snapper.isOn(settings);
+    }
+
     private void update() {
-        Snapper.set(session, isInNote ? divisions : 0, isFree, isTapping, style, Math.max(pen.width, MIN_THICKNESS),
+        Snapper.set(session, isInNote ? settings : Snapper.OFF, Line.thickness(pen),
                 display.getRotation(), isToolbarRight, isBusy);
     }
 
@@ -199,10 +182,11 @@ final class LineTool {
                 if (result.length == 0) {
                     mainThread.post(this::onPenNear);
                 } else {
-                    mainThread.post(() -> onLine(result));
+                    Line line = new Line(result);
+                    mainThread.post(() -> onLine(line));
                 }
             } catch (RuntimeException error) {
-                Log.e(TAG, "cannot follow the pen", error);
+                Log.e(Plugin.TAG, "cannot follow the pen", error);
                 try {
                     Thread.sleep(RETRY_INTERVAL);
                 } catch (InterruptedException interrupted) {
@@ -237,51 +221,22 @@ final class LineTool {
      * effect as it is cancelled. Nothing tells whether the note app noticed it, hence several of them.
      */
     private void touchNote() {
-        if (!isUntouched || divisions == 0 || isBusy || !isNoteInFront()) {
+        if (!isUntouched || !Snapper.isOn(settings) || isBusy || !isNoteInFront()) {
             return;
         }
-        long now = SystemClock.uptimeMillis();
         Point screen = new Point();
         display.getRealSize(screen);
-        // It waits for the note app.
-        Thread sender = new Thread(() -> {
-            try {
-                Instrumentation instrumentation = new Instrumentation();
-                for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL}) {
-                    MotionEvent event = penEvent(now, action, screen.x / 2, screen.y / 2);
-                    instrumentation.sendPointerSync(event);
-                    event.recycle();
-                }
-                Log.i(TAG, "touched the note");
-            } catch (RuntimeException error) {
-                Log.e(TAG, "cannot touch the note", error);
-            }
-            mainThread.post(this::updateWritable);
-        }, TAG + "-touch");
-        sender.start();
+        PenTouch.sendCancelled(screen.x / 2, screen.y / 2,
+                () -> mainThread.post(this::updateWritable));
     }
 
-    private static MotionEvent penEvent(long downTime, int action, int x, int y) {
-        MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
-        pointer.id = 0;
-        pointer.toolType = MotionEvent.TOOL_TYPE_STYLUS;
-        MotionEvent.PointerCoords position = new MotionEvent.PointerCoords();
-        position.x = x;
-        position.y = y;
-        return MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1,
-                new MotionEvent.PointerProperties[] {pointer},
-                new MotionEvent.PointerCoords[] {position}, 0, 0, 1, 1, 0, 0,
-                InputDevice.SOURCE_STYLUS, 0);
-    }
-
-    private void onLine(int[] result) {
-        Log.i(TAG, "preview: " + result[6] + " changes, shown after " + result[4]
-                + " us, at most " + result[5]);
+    private void onLine(Line line) {
+        Log.i(Plugin.TAG, "preview: " + line.timing);
         // The last check may be a second old.
-        if (divisions != 0 && isNoteInFront()) {
-            listener.onLine(result[7], Arrays.copyOf(result, 4), pen);
+        if (Snapper.isOn(settings) && isNoteInFront()) {
+            listener.onLine(line, pen);
         } else {
-            Snapper.added(result[7], false);
+            Snapper.added(line.id, false);
         }
     }
 
@@ -300,7 +255,7 @@ final class LineTool {
         update();
         // Not each time: other apps block the pen too.
         if (isInNote != wasInNote) {
-            Log.i(TAG, "in note: " + isInNote);
+            Log.i(Plugin.TAG, "in note: " + isInNote);
             updateWritable();
             if (isInNote) {
                 onResume();

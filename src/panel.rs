@@ -1,6 +1,9 @@
+//! The popover to choose settings with: what it shows, where it opens and what a tap on it does.
+
 use crate::{
-    Style,
+    Settings, Style,
     canvas::{BLACK, Canvas, Frame, WHITE},
+    icon::{ICON, Picture},
 };
 
 /**************************************************************************************************/
@@ -18,14 +21,10 @@ const CELL_HEIGHT: f64 = 150.0;
 const DOTS: usize = 48;
 
 const COLUMNS: usize = 5;
-
-/// The column of the choice whether lines may go in any direction.
-const DIRECTION: usize = 3;
-
-/// The column of the choice whether taps on two points make a line.
-const TAPS: usize = 4;
-
 const ROWS: usize = 2;
+
+/// How many columns there are for the grid. Those after them are switches that go with any grid.
+const GRIDS: usize = 3;
 
 /// The space between the card and the choices at its sides.
 const PADDING: f64 = 30.0;
@@ -41,9 +40,6 @@ const TOOLBAR: f64 = 113.0;
 
 /// How close the pointer may get to the corners of the card, and the card to the edge of the screen.
 const CLEARANCE: f64 = 24.0;
-
-/// The size that the pictures are drawn for, and that of icons in the toolbar.
-pub const ICON: usize = 48;
 
 pub const WIDTH: usize = (CARD_WIDTH + MARGIN * 2.0) as usize;
 pub const HEIGHT: usize = CARD_HEIGHT as usize;
@@ -70,23 +66,6 @@ pub struct Pointer {
 
 /**************************************************************************************************/
 
-/// What the user can choose.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Settings {
-    /// Into how many parts to divide the cells of the grid; 0 leaves strokes alone.
-    pub divisions: u32,
-
-    /// Whether lines may go in any direction.
-    pub is_free: bool,
-
-    /// Whether taps on two points make a line, too.
-    pub is_tapping: bool,
-
-    pub style: Style,
-}
-
-/**************************************************************************************************/
-
 /// Something to tap on.
 struct Choice {
     row: usize,
@@ -98,27 +77,6 @@ struct Choice {
 
     /// What to show.
     picture: Picture,
-}
-
-/**************************************************************************************************/
-
-enum Picture {
-    Grid(Settings),
-    Style(Style),
-    Taps,
-}
-
-/**************************************************************************************************/
-
-/// Where a touch is on the screen, given the quarter turns of the screen and its size as turned. The host
-/// reports touches as if the screen was upright.
-pub fn turn(x: f64, y: f64, quarters: u32, screen_width: f64, screen_height: f64) -> (f64, f64) {
-    match quarters % 4 {
-        0 => (x, y),
-        1 => (y, screen_height - x),
-        2 => (screen_width - x, screen_height - y),
-        _ => (screen_width - y, x),
-    }
 }
 
 /**************************************************************************************************/
@@ -164,9 +122,8 @@ pub fn draw(settings: Settings) -> Canvas {
         canvas.rect(whole, [x, CELL_HEIGHT - 1.0, 2.0, 2.0], 0.0, BLACK);
     }
 
-    // What is right of this goes with any grid.
     for i in 1..(CELL_HEIGHT / 6.0) as usize - 1 {
-        let x = MARGIN + PADDING + CELL_WIDTH * DIRECTION as f64;
+        let x = MARGIN + PADDING + CELL_WIDTH * GRIDS as f64;
         canvas.rect(whole, [x - 1.0, i as f64 * 6.0, 2.0, 2.0], 0.0, BLACK);
     }
 
@@ -188,19 +145,7 @@ pub fn draw(settings: Settings) -> Canvas {
         let half = ICON as f64 / 2.0;
         let picture = Frame { x: x - half, y: y - half, scale: 1.0 };
 
-        match choice.picture {
-            Picture::Grid(shown) => draw_grid(&mut canvas, picture, shown),
-            Picture::Taps => draw_taps(&mut canvas, picture),
-            Picture::Style(style) => {
-                draw_line(
-                    &mut canvas,
-                    picture,
-                    [[5.0, 24.0], [43.0, 24.0]],
-                    style,
-                    BLACK,
-                );
-            }
-        }
+        choice.picture.draw(&mut canvas, picture);
     }
 
     canvas
@@ -247,28 +192,8 @@ pub fn tap(x: f64, y: f64, settings: Settings) -> Option<Settings> {
 
 /**************************************************************************************************/
 
-/// The icon for the toolbar.
-pub fn icon(settings: Settings) -> Canvas {
-    let mut canvas = Canvas::new(ICON, ICON);
-    let shown = Settings {
-        is_free: settings.is_free && settings.divisions > 0,
-        ..settings
-    };
-    draw_grid(&mut canvas, Frame { x: 0.0, y: 0.0, scale: 1.0 }, shown);
-    canvas
-}
-
-/**************************************************************************************************/
-
 fn choices(settings: Settings) -> Vec<Choice> {
-    let plain = Settings {
-        divisions: 0,
-        is_free: false,
-        is_tapping: false,
-        style: Style::Solid,
-    };
-
-    let grids = (0..DIRECTION).map(|column| {
+    let grids = (0..GRIDS).map(|column| {
         let divisions = column as u32;
 
         Choice {
@@ -276,7 +201,7 @@ fn choices(settings: Settings) -> Vec<Choice> {
             column,
             is_current: divisions == settings.divisions,
             settings: Settings { divisions, ..settings },
-            picture: Picture::Grid(Settings { divisions, ..plain }),
+            picture: Picture::Grid(Settings { divisions, ..Settings::default() }),
         }
     });
 
@@ -285,156 +210,45 @@ fn choices(settings: Settings) -> Vec<Choice> {
         divisions: settings.divisions.max(1),
         ..settings
     };
+    let toggle = |is_set: bool| !is_set || !settings.is_on();
 
-    let direction = Choice {
-        row: 0,
-        column: DIRECTION,
-        is_current: settings.is_free,
-        settings: Settings {
-            is_free: !settings.is_free || settings.divisions == 0,
-            ..on
-        },
-        picture: Picture::Grid(Settings { is_free: true, ..plain }),
-    };
+    let switches = [
+        (
+            settings.is_free,
+            Settings { is_free: toggle(settings.is_free), ..on },
+            Picture::Grid(Settings { is_free: true, ..Settings::default() }),
+        ),
+        (
+            settings.is_tapping,
+            Settings {
+                is_tapping: toggle(settings.is_tapping),
+                ..on
+            },
+            Picture::Taps,
+        ),
+    ];
 
-    let taps = Choice {
-        row: 0,
-        column: TAPS,
-        is_current: settings.is_tapping,
-        settings: Settings {
-            is_tapping: !settings.is_tapping || settings.divisions == 0,
-            ..on
-        },
-        picture: Picture::Taps,
-    };
+    let switches =
+        switches
+            .into_iter()
+            .zip(GRIDS..)
+            .map(|((is_current, settings, picture), column)| Choice {
+                row: 0,
+                column,
+                is_current,
+                settings,
+                picture,
+            });
 
-    let styles = [Style::Solid, Style::Dashed, Style::Dotted, Style::Double]
-        .into_iter()
-        .enumerate()
-        .map(|(column, style)| Choice {
-            row: 1,
-            column,
-            is_current: style == settings.style,
-            settings: Settings { style, ..on },
-            picture: Picture::Style(style),
-        });
+    let styles = Style::ALL.into_iter().enumerate().map(|(column, style)| Choice {
+        row: 1,
+        column,
+        is_current: style == settings.style,
+        settings: Settings { style, ..on },
+        picture: Picture::Style(style),
+    });
 
-    grids.chain([direction, taps]).chain(styles).collect()
-}
-
-/**************************************************************************************************/
-
-/// Two points with a line to come between them.
-fn draw_taps(canvas: &mut Canvas, frame: Frame) {
-    for (at, radius) in [
-        (9.0, 7.0),
-        (19.0, 1.5),
-        (24.0, 1.5),
-        (29.0, 1.5),
-        (39.0, 7.0),
-    ] {
-        canvas.circle(frame, [at, 48.0 - at], radius, BLACK);
-    }
-}
-
-/**************************************************************************************************/
-
-/// A piece of the grid with a line on it, white on black if lines snap.
-fn draw_grid(canvas: &mut Canvas, frame: Frame, settings: Settings) {
-    let Settings { divisions, is_free, style, .. } = settings;
-    let ink = if divisions == 0 { BLACK } else { WHITE };
-
-    if divisions > 0 {
-        canvas.rect(frame, [1.0, 1.0, 46.0, 46.0], 6.0, BLACK);
-    }
-
-    let (from, to) = if divisions == 2 {
-        (10.0, 38.0)
-    } else {
-        (14.0, 34.0)
-    };
-
-    // A sample of any other style needs more room than the corner that stands for the grid.
-    let is_sample = divisions > 0 && style != Style::Solid;
-    let row = if divisions == 2 { 24.0 } else { to };
-
-    for at in [from, to] {
-        canvas.rect(frame, [at - 1.0, 5.0, 2.0, 38.0], 0.0, ink);
-
-        if !is_sample || is_free || at != row {
-            canvas.rect(frame, [5.0, at - 1.0, 38.0, 2.0], 0.0, ink);
-        }
-    }
-
-    if is_sample {
-        let (space, line) = if is_free {
-            ([[8.0, 40.0], [40.0, 8.0]], [[11.0, 37.0], [37.0, 11.0]])
-        } else {
-            ([[5.0, row], [43.0, row]], [[8.0, row], [40.0, row]])
-        };
-
-        canvas.bar(frame, space, 18.0, BLACK);
-        draw_line(canvas, frame, line, style, ink);
-        return;
-    }
-
-    let ends = if is_free {
-        [[from, to], [to, from]]
-    } else if divisions == 2 {
-        [[from, row], [to, row]]
-    } else {
-        canvas.rect(frame, [to - 3.0, from, 6.0, to - from + 3.0], 0.0, ink);
-        [[from, to], [to, from]]
-    };
-
-    let line = if is_free {
-        ends
-    } else {
-        [[from, row], [to, row]]
-    };
-    draw_line(canvas, frame, line, Style::Solid, ink);
-
-    for end in ends {
-        canvas.circle(frame, end, 6.0, ink);
-    }
-}
-
-/**************************************************************************************************/
-
-/// A line between two points, and a bit beyond them.
-fn draw_line(canvas: &mut Canvas, frame: Frame, [a, b]: [[f64; 2]; 2], style: Style, shade: u8) {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let length = dx.hypot(dy);
-    let (dx, dy) = (dx / length, dy / length);
-
-    // Takes places along the line and how far from it.
-    let mut bar = |start: f64, end: f64, across: f64, thickness: f64| {
-        let point = |along: f64| {
-            [
-                a[0] + along * dx - across * dy,
-                a[1] + along * dy + across * dx,
-            ]
-        };
-        canvas.bar(frame, [point(start), point(end)], thickness, shade);
-    };
-
-    let count = match style {
-        Style::Solid => return bar(-3.0, length + 3.0, 0.0, 6.0),
-        Style::Double => {
-            return [-4.5, 4.5].iter().for_each(|&by| bar(-3.0, length + 3.0, by, 4.0));
-        }
-        Style::Dashed => 2.0_f64.max((length / 14.0).round()),
-        Style::Dotted => 3.0_f64.max((length / 10.0).round()),
-    };
-
-    // Dashes take more of the length than gaps, dots less.
-    let filled = if style == Style::Dashed { 0.65 } else { 0.55 };
-    let period = (length + 6.0) / (count - 1.0 + filled);
-
-    for i in 0..count as usize {
-        let start = i as f64 * period - 3.0;
-        bar(start, start + period * filled, 0.0, 6.0);
-    }
+    grids.chain(switches).chain(styles).collect()
 }
 
 /**************************************************************************************************/
@@ -442,13 +256,6 @@ fn draw_line(canvas: &mut Canvas, frame: Frame, [a, b]: [[f64; 2]; 2], style: St
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const OFF: Settings = Settings {
-        divisions: 0,
-        is_free: false,
-        is_tapping: false,
-        style: Style::Solid,
-    };
 
     /// A tap on the middle of a cell.
     fn tap_cell(row: usize, column: usize, settings: Settings) -> Option<Settings> {
@@ -464,7 +271,7 @@ mod tests {
             Settings {
                 divisions: 1,
                 style: Style::Dotted,
-                ..OFF
+                ..Settings::default()
             },
         );
         assert_eq!(
@@ -472,7 +279,7 @@ mod tests {
             Some(Settings {
                 divisions: 2,
                 style: Style::Dotted,
-                ..OFF
+                ..Settings::default()
             })
         );
 
@@ -482,7 +289,7 @@ mod tests {
             Some(Settings {
                 divisions: 2,
                 style: Style::Double,
-                ..OFF
+                ..Settings::default()
             })
         );
 
@@ -494,15 +301,22 @@ mod tests {
         let dashed = Settings {
             divisions: 1,
             style: Style::Dashed,
-            ..OFF
+            ..Settings::default()
         };
-        assert_eq!(tap_cell(1, 1, OFF), Some(dashed));
+        assert_eq!(tap_cell(1, 1, Settings::default()), Some(dashed));
     }
 
     #[test]
     fn switches_go_with_any_grid() {
-        let free = tap_cell(0, 3, OFF).unwrap();
-        assert_eq!(free, Settings { divisions: 1, is_free: true, ..OFF });
+        let free = tap_cell(0, 3, Settings::default()).unwrap();
+        assert_eq!(
+            free,
+            Settings {
+                divisions: 1,
+                is_free: true,
+                ..Settings::default()
+            }
+        );
 
         let half = tap_cell(0, 2, free).unwrap();
         assert_eq!(half, Settings { divisions: 2, ..free });
@@ -522,18 +336,10 @@ mod tests {
 
     #[test]
     fn misses_do_nothing() {
-        assert_eq!(tap_cell(2, 3, OFF), None);
-        assert_eq!(tap(1.0, 50.0, OFF), None);
-        assert_eq!(tap(-5.0, -5.0, OFF), None);
-        assert_eq!(tap(WIDTH as f64 + 9.0, 50.0, OFF), None);
-    }
-
-    #[test]
-    fn turns_touches_with_the_screen() {
-        assert_eq!(turn(48.0, 1252.0, 0, 1404.0, 1872.0), (48.0, 1252.0));
-        assert_eq!(turn(152.0, 48.0, 1, 1872.0, 1404.0), (48.0, 1252.0));
-        assert_eq!(turn(1356.0, 620.0, 2, 1404.0, 1872.0), (48.0, 1252.0));
-        assert_eq!(turn(1252.0, 1824.0, 3, 1872.0, 1404.0), (48.0, 1252.0));
+        assert_eq!(tap_cell(2, 3, Settings::default()), None);
+        assert_eq!(tap(1.0, 50.0, Settings::default()), None);
+        assert_eq!(tap(-5.0, -5.0, Settings::default()), None);
+        assert_eq!(tap(WIDTH as f64 + 9.0, 50.0, Settings::default()), None);
     }
 
     #[test]
@@ -548,22 +354,6 @@ mod tests {
         let right = place(1830.0, 10.0, 1872.0, 1404.0);
         assert_eq!(right.left + WIDTH as f64, 1872.0 - 113.0);
         assert_eq!(right.pointer, Pointer { is_right: true, y: 24.0 });
-    }
-
-    #[test]
-    fn icons_show_the_settings_unless_off() {
-        let icons = |divisions, is_free| {
-            [Style::Solid, Style::Dashed, Style::Dotted, Style::Double]
-                .map(|style| icon(Settings { divisions, is_free, style, ..OFF }).to_argb())
-        };
-
-        let mut all: Vec<_> = (0..3)
-            .flat_map(|divisions| [icons(divisions, false), icons(divisions, true)])
-            .flatten()
-            .collect();
-        all.sort();
-        all.dedup();
-        assert_eq!(all.len(), 17);
     }
 }
 

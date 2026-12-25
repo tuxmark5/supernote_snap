@@ -1,4 +1,4 @@
-use crate::{Point, grid::PITCH};
+use crate::{Line, Point, grid::PITCH};
 
 /**************************************************************************************************/
 
@@ -6,7 +6,7 @@ use crate::{Point, grid::PITCH};
 const PASSES: usize = 10;
 
 /// How much thickness, in the note's units, makes a pixel.
-const UNITS_PER_PIXEL: f64 = 100.0;
+pub const UNITS_PER_PIXEL: f64 = 100.0;
 
 /// Even, so that lines that start in the middle of a cell align too.
 const DASHES_PER_CELL: f64 = 2.0;
@@ -24,12 +24,18 @@ const DOUBLE_GAP: f64 = 2.0;
 
 /**************************************************************************************************/
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Style {
+    #[default]
     Solid,
     Dashed,
     Dotted,
     Double,
+}
+
+impl Style {
+    /// In the order of their numbers, which is that of the panel too.
+    pub const ALL: [Self; 4] = [Self::Solid, Self::Dashed, Self::Dotted, Self::Double];
 }
 
 /**************************************************************************************************/
@@ -61,7 +67,7 @@ enum Turn {
 
 impl Turn {
     /// Lays a line flat. Horizontal ones stay where they are, others get where their pixels stay whole.
-    fn new([a, b]: [Point; 2]) -> ([Point; 2], Self) {
+    fn new([a, b]: Line) -> (Line, Self) {
         if a.y == b.y {
             return ([a, b], Self::None);
         }
@@ -95,7 +101,7 @@ impl Turn {
 
 /// The bars that make up a line: where the middle of each begins and ends, and how thick they are. None if the
 /// line is solid.
-pub fn bars(line: [Point; 2], style: Style, thickness: f64) -> Vec<([Point; 2], f64)> {
+pub fn bars(line: Line, style: Style, thickness: f64) -> Vec<(Line, f64)> {
     let rows = rows(thickness);
     let (flat, turn) = Turn::new(line);
 
@@ -127,7 +133,7 @@ pub fn bars(line: [Point; 2], style: Style, thickness: f64) -> Vec<([Point; 2], 
 ///
 /// The note app cannot leave gaps in a stroke, but the thinnest marker only leaves a faint line where it
 /// passes once. So it goes over the bars until they are black and crosses the gaps a single time.
-pub fn draw(line: [Point; 2], style: Style, thickness: f64) -> Vec<Point> {
+pub fn draw(line: Line, style: Style, thickness: f64) -> Vec<Point> {
     if style == Style::Solid {
         return line.to_vec();
     }
@@ -167,7 +173,7 @@ fn rows(thickness: f64) -> f64 { (thickness / UNITS_PER_PIXEL).round().max(2.0) 
 /**************************************************************************************************/
 
 /// The bars of a line that is flat.
-fn split([a, b]: [Point; 2], style: Style, rows: f64) -> Vec<Bar> {
+fn split([a, b]: Line, style: Style, rows: f64) -> Vec<Bar> {
     let (start, end) = (a.x.min(b.x), a.x.max(b.x));
     let length = end - start;
 
@@ -254,7 +260,7 @@ mod tests {
 
     const THICKNESS: f64 = 400.0;
 
-    fn horizontal(length: f64) -> [Point; 2] {
+    fn horizontal(length: f64) -> Line {
         [
             Point { x: 52.0, y: 109.0 },
             Point { x: 52.0 + length, y: 109.0 },

@@ -1,4 +1,4 @@
-use crate::Grid;
+use crate::{Grid, Line, Point};
 
 /**************************************************************************************************/
 
@@ -10,17 +10,9 @@ const MIN_LENGTH: f64 = 0.6;
 
 /**************************************************************************************************/
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Point {
-    pub x: f64,
-    pub y: f64,
-}
-
-/**************************************************************************************************/
-
 /// The line between two points of the grid that a stroke from `a` to `b` stands for, if any. It is horizontal or
 /// vertical unless lines are free to go in any direction.
-pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<[Point; 2]> {
+pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<Line> {
     if is_tap(a, b, grid) {
         return None;
     }
@@ -33,13 +25,13 @@ pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<[Point; 2]
     };
 
     let line = if is_free {
-        [a, b].map(|p| snap_point(p, grid))
+        [a, b].map(|p| grid.snap(p))
     } else if dy.abs() <= dx.abs() * MAX_SLOPE {
-        let y = nearest(&grid.rows, middle.y);
-        [a, b].map(|p| Point { x: nearest(&grid.columns, p.x), y })
+        let y = grid.snap_y(middle.y);
+        [a, b].map(|p| Point { x: grid.snap_x(p.x), y })
     } else if dx.abs() <= dy.abs() * MAX_SLOPE {
-        let x = nearest(&grid.columns, middle.x);
-        [a, b].map(|p| Point { x, y: nearest(&grid.rows, p.y) })
+        let x = grid.snap_x(middle.x);
+        [a, b].map(|p| Point { x, y: grid.snap_y(p.y) })
     } else {
         return None;
     };
@@ -54,18 +46,10 @@ pub fn is_tap(a: Point, b: Point, grid: &Grid) -> bool {
     (b.x - a.x).hypot(b.y - a.y) < grid.pitch * MIN_LENGTH
 }
 
-/// The point of the grid that is closest.
-pub fn snap_point(p: Point, grid: &Grid) -> Point {
-    Point {
-        x: nearest(&grid.columns, p.x),
-        y: nearest(&grid.rows, p.y),
-    }
-}
-
 /// The line from a point of the grid to the one that `to` stands for, if that is another one. Unless lines are
 /// free, it goes along the axis that is closer.
-pub fn connect(from: Point, to: Point, grid: &Grid, is_free: bool) -> Option<[Point; 2]> {
-    let mut end = snap_point(to, grid);
+pub fn connect(from: Point, to: Point, grid: &Grid, is_free: bool) -> Option<Line> {
+    let mut end = grid.snap(to);
 
     if !is_free {
         if (to.x - from.x).abs() >= (to.y - from.y).abs() {
@@ -76,16 +60,6 @@ pub fn connect(from: Point, to: Point, grid: &Grid, is_free: bool) -> Option<[Po
     }
 
     (end != from).then_some([from, end])
-}
-
-/**************************************************************************************************/
-
-fn nearest(positions: &[f64], to: f64) -> f64 {
-    positions
-        .iter()
-        .copied()
-        .min_by(|a, b| (a - to).abs().total_cmp(&(b - to).abs()))
-        .unwrap_or(to)
 }
 
 /**************************************************************************************************/
