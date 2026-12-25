@@ -10,8 +10,8 @@ use jni::{
 };
 
 use crate::{
-    Point, Rotation, Settings, Style, draw, icon,
-    panel::{self, Pointer},
+    Point, Rotation, Settings, Style, card, draw, icon,
+    panel::{self, Place, Pointer},
     preview::{self, Event, Finished, Options},
 };
 
@@ -130,6 +130,14 @@ pub extern "system" fn Java_dev_linesnap_Snapper_turnOff<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_hideInk<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) {
+    card::hide();
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_linesnap_Snapper_icon<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
@@ -158,8 +166,12 @@ pub extern "system" fn Java_dev_linesnap_Snapper_panel<'local>(
     _class: JClass<'local>,
     settings: jint,
 ) -> JIntArray<'local> {
-    env.with_env(|env| ints(env, &panel::draw(to_settings(settings)).to_argb()))
-        .resolve::<ThrowRuntimeExAndDefault>()
+    env.with_env(|env| {
+        let settings = to_settings(settings);
+        card::prepare(settings);
+        ints(env, &panel::draw(settings).to_argb())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -208,6 +220,31 @@ pub extern "system" fn Java_dev_linesnap_Snapper_pointer<'local>(
     env.with_env(|env| {
         let pointer = Pointer { is_right: is_right != 0, y: y.into() };
         ints(env, &panel::draw_pointer(pointer).to_argb())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_showInk<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    settings: jint,
+    place: JIntArray<'local>,
+    rotation: jint,
+) {
+    env.with_env(|env| -> Result<_> {
+        let mut values = [0; 4];
+        place.get_region(env, 0, &mut values)?;
+        let [left, top, is_right, y] = values;
+
+        let place = Place {
+            left: left.into(),
+            top: top.into(),
+            pointer: Pointer { is_right: is_right != 0, y: y.into() },
+        };
+
+        card::show(to_settings(settings), place, to_rotation(rotation));
+        Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

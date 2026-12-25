@@ -7,6 +7,7 @@ pub mod preview;
 
 mod android;
 mod canvas;
+mod card;
 mod geometry;
 mod grid;
 mod icon;

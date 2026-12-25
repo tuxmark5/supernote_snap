@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.PixelFormat;
-import android.graphics.Point;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
@@ -33,25 +32,22 @@ final class Popover extends View {
     private final int[] place;
     private final Bitmap panel;
     private final Bitmap pointer;
-    private boolean isOpen;
-    private long closedOutside = Long.MIN_VALUE / 2;
+    // For any thread.
+    private volatile boolean isOpen;
+    private volatile long closedOutside = Long.MIN_VALUE / 2;
 
     /** Takes a while, so better not when the user already waits. */
     static Bitmap drawPanel(int settings) {
         return toBitmap(Snapper.panel(settings), Snapper.panelWidth());
     }
 
-    /**
-     * Opens next to where the button was tapped, if that is known. The panel must be for the
-     * settings.
-     */
-    Popover(Context context, Point tap, Bitmap panel, int settings, Listener listener) {
+    /** Takes the result of `Snapper.place`, and the panel for the settings. */
+    Popover(Context context, int[] place, Bitmap panel, int settings, Listener listener) {
         super(context);
         windows = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         this.settings = settings;
         this.listener = listener;
-        place = Snapper.place(tap == null ? -1 : tap.x, tap == null ? -1 : tap.y,
-                windows.getDefaultDisplay().getRotation());
+        this.place = place;
         this.panel = panel;
         int[] pixels = Snapper.pointer(place[2], place[3]);
         pointer = toBitmap(pixels, pixels.length / panel.getHeight());
@@ -80,7 +76,7 @@ final class Popover extends View {
 
     /**
      * Whether it was open when the button that is reported now was tapped. That tap already closed
-     * it, like any other outside of it.
+     * it, like any other outside of it. For any thread.
      */
     boolean wasOpen() {
         return isOpen || SystemClock.uptimeMillis() - closedOutside < BUTTON_DELAY;
@@ -90,6 +86,7 @@ final class Popover extends View {
         if (isOpen) {
             isOpen = false;
             listener.onClose();
+            Snapper.hideInk();
             try {
                 windows.removeViewImmediate(this);
             } catch (IllegalArgumentException error) {

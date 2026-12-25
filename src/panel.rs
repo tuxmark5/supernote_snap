@@ -170,6 +170,15 @@ pub fn place(x: f64, y: f64, screen_width: f64, screen_height: f64) -> Place {
     }
 }
 
+/// Where on the panel the picture of the pointer goes.
+pub fn pointer_left(pointer: Pointer) -> usize {
+    if pointer.is_right {
+        WIDTH - MARGIN as usize
+    } else {
+        0
+    }
+}
+
 /// The settings after a tap on the panel, if it hit anything.
 pub fn tap(x: f64, y: f64, settings: Settings) -> Option<Settings> {
     let cell = |at: f64, size: f64| (at >= 0.0).then_some((at / size) as usize);

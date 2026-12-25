@@ -61,6 +61,16 @@ impl Canvas {
         });
     }
 
+    /// The opaque pixels, and whether they are black rather than white.
+    pub fn dots(&self) -> impl Iterator<Item = (i32, i32, bool)> {
+        let pixels = self.pixels.iter().enumerate().filter(|(_, (_, opacity))| *opacity >= 0.5);
+
+        pixels.map(|(at, (shade, _))| {
+            let (x, y) = (at % self.width, at / self.width);
+            (x as i32, y as i32, *shade < 128.0)
+        })
+    }
+
     /// The pixels as Android's `Color`: alpha, red, green and blue.
     pub fn to_argb(&self) -> Vec<i32> {
         self.pixels

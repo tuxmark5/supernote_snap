@@ -14,6 +14,7 @@ no JS and as much as sensible in Rust.
     follows the pen, `stroke.rs` turns a stroke into pixels (with `raster.rs`), `overlay.rs` keeps
     those on the display until the note app has the line (`settling.rs`). `replay.rs` draws by
     itself in test builds.
+  - `card.rs` shows the panel in the ink until its window is there.
   - `rotation.rs` converts between the panel, the screen as turned, and touches.
   - `android.rs` has the native methods of `Snapper.java`.
 - `android/java/`: `Plugin.java` has the settings and connects the rest. `Host.java` is the API of
@@ -128,8 +129,17 @@ once.
 
 ## Popover
 
-Opening it takes about 10 ms, as the panel is drawn beforehand. What is left is the e-ink refresh,
-and the note app reloading its page 130 ms after any press of a plugin's button.
+It shows 26-45 ms after the pen was lifted; the popovers of the note app take 110 ms. The button
+event is here after 14 ms, but a window takes 150 ms more to get onto the display. So `card.rs`
+draws the panel into the ink first, right in the thread of the event, and takes it away once the
+window is on the page below. `Picture` of `supernote_ink` keeps it there: the note app empties the
+ink 40 and 220 ms after the tap.
+
+- Everything for the ink is prepared beforehand for the last place of the button (`card::prepare`).
+  A first tap, or one after the button has moved, takes some 40 ms more.
+- The window is what gets the taps, so the ink has to go (`Snapper.hideInk`) before the window
+  closes.
+- All of this was measured in the memory of the display. How it looks takes a slow-motion video.
 
 A plain overlay window, like the dialogs of the host. `HandWriteClient.sendWritable(false)` keeps
 the pen from writing below it, so it must be undone whenever the window closes. Button events have

@@ -51,6 +51,9 @@ final class Snapper {
     /** The same settings, but off. */
     static native int turnOff(int settings);
 
+    /** Takes away what `showInk` shows. Has to be called before the window closes. */
+    static native void hideInk();
+
     /** The pixels of the icon for the toolbar. */
     static native int[] icon(int settings);
 
@@ -78,6 +81,12 @@ final class Snapper {
      * `place`.
      */
     static native int[] pointer(int isRight, int y);
+
+    /**
+     * Shows the panel at once, until the window that opens there is on the display too. Takes the
+     * result of `place` and the rotation of the display.
+     */
+    static native void showInk(int settings, int[] place, int rotation);
 
     /** The settings after a tap on the panel, or `NOTHING`. */
     static native int tap(float x, float y, int settings);

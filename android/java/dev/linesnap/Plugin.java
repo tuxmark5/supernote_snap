@@ -1,11 +1,14 @@
 package dev.linesnap;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Point;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Display;
+import android.view.WindowManager;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReadableArray;
 import com.facebook.react.bridge.ReadableMap;
@@ -19,24 +22,25 @@ final class Plugin {
     private static final int SAVE_DELAY = 2000;
 
     private final ReactApplicationContext context;
+    private final Display display;
     private final Host host;
     private final ToolbarButton button;
     private final Touches touches = new Touches();
 
-    // What may take a while, one thing at a time.
+    // What may take a while, one thing at a time. Button events look at some of it too.
     private final HandlerThread thread = new HandlerThread(TAG);
     private Handler worker;
     private final Runnable save = () -> run(this::saveNote);
     /** What the user chose, for `Snapper`; off at first. */
-    private int settings;
+    private volatile int settings;
     /** Drawn whenever the settings change, for the popover to open at once. */
-    private Bitmap panel;
+    private volatile Bitmap panel;
     /** Where the button was tapped last, if known. */
-    private Point tapped;
+    private volatile Point tapped;
 
     // What belongs to the main thread.
     private final Handler mainThread = new Handler(Looper.getMainLooper());
-    private Popover popover;
+    private volatile Popover popover;
     private LineTool tool;
 
     private interface Task {
@@ -45,6 +49,8 @@ final class Plugin {
 
     Plugin(ReactApplicationContext context) {
         this.context = context;
+        display = ((WindowManager) context.getSystemService(Context.WINDOW_SERVICE))
+                .getDefaultDisplay();
         host = new Host(context);
         button = new ToolbarButton(host.app);
     }
@@ -107,8 +113,7 @@ final class Plugin {
                 break;
             case "plugin_button_event":
                 if (data.getInt("id") == ToolbarButton.ID) {
-                    Point tap = touches.findTap();
-                    post(() -> onButton(tap));
+                    onButton(touches.findTap());
                 }
                 break;
             case "plugin_event":
@@ -147,26 +152,31 @@ final class Plugin {
         }
     }
 
-    /** Opens the popover, or closes it if it is open. */
+    /** Opens the popover, or closes it if it is open. Runs on a thread of the host. */
     private void onButton(Point tap) {
-        Log.i(TAG, "button tapped at " + tap);
+        Popover before = popover;
+        if (before != null && before.wasOpen()) {
+            mainThread.post(this::closePopover);
+            return;
+        }
         if (tap != null) {
             tapped = tap;
         }
+        Point button = tapped;
         int settings = this.settings;
         Bitmap panel = this.panel;
-        Point place = tapped;
-        mainThread.post(() -> run(() -> {
-            if (popover != null && popover.wasOpen()) {
-                closePopover();
-            } else {
-                openPopover(place, panel, settings);
-            }
-        }));
+        int rotation = display.getRotation();
+        int[] place = Snapper.place(
+                button == null ? -1 : button.x, button == null ? -1 : button.y, rotation);
+        // At once, as the window takes much longer.
+        Snapper.showInk(settings, place, rotation);
+        mainThread.post(() -> run(() -> openPopover(place, panel, settings)));
+        Log.i(TAG, "button tapped at " + tap);
     }
 
-    private void openPopover(Point place, Bitmap panel, int settings) {
+    private void openPopover(int[] place, Bitmap panel, int settings) {
         long begin = System.nanoTime();
+        closePopover();
         popover = new Popover(context, place, panel, settings, new Popover.Listener() {
             @Override
             public void onChoice(int chosen) {
