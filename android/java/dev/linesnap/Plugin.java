@@ -5,6 +5,7 @@ import android.graphics.Point;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.MotionEvent;
 import com.facebook.react.bridge.Arguments;
@@ -58,6 +59,10 @@ final class Plugin {
     private static final int MARKER_WIDTH = 100;
     /** How long to wait for another line before saving, in milliseconds. */
     private static final int SAVE_DELAY = 2000;
+    /** How old a touch may be to be the tap on the button, which the note app may report late; milliseconds. */
+    private static final int TAP_AGE = 1500;
+    /** By how much a hand may touch the screen later than the pen that it holds, in milliseconds. */
+    private static final int HAND_DELAY = 500;
 
     private final ReactApplicationContext context;
     private final PluginAppAPI app;
@@ -73,11 +78,19 @@ final class Plugin {
     /** Drawn whenever the settings change, for the popover to open at once. */
     private Bitmap panel;
     /** Where the screen was last touched: button events do not say where the button is. */
-    private volatile Point touch;
+    private final Touch penTouch = new Touch();
+    private final Touch fingerTouch = new Touch();
+    /** Where the button was tapped last, if known. */
+    private volatile Point button;
     /** Belongs to the main thread, unlike everything else. */
     private final Handler mainThread = new Handler(Looper.getMainLooper());
     private Popover popover;
     private LineTool tool;
+
+    private static final class Touch {
+        Point point;
+        long time;
+    }
 
     private interface Task {
         void run() throws Throwable;
@@ -124,6 +137,11 @@ final class Plugin {
                         Snapper.added(id, isAdded);
                     }
                 });
+            }
+
+            @Override
+            public void onTurn() {
+                closePopover();
             }
         });
         // Hands itself to the host.
@@ -200,22 +218,13 @@ final class Plugin {
                 break;
             case "plugin_button_event":
                 if (data.getInt("id") == BUTTON) {
-                    post(this::onButton);
+                    Point tap = findTap();
+                    post(() -> onButton(tap));
                 }
                 break;
             case "plugin_event":
                 if ("motion_event".equals(data.getString("type"))) {
-                    ReadableMap motion = data.getMap("data");
-                    int action = motion.getInt("action");
-                    int x = (int) motion.getDouble("x");
-                    int y = (int) motion.getDouble("y");
-                    if (action == MotionEvent.ACTION_DOWN) {
-                        touch = new Point(x, y);
-                    }
-                    if (action == MotionEvent.ACTION_DOWN
-                            && motion.getInt("toolType") == MotionEvent.TOOL_TYPE_STYLUS) {
-                        mainThread.post(tool::onPenDown);
-                    }
+                    onMotion(data.getMap("data"));
                 } else if ("event_pen_up".equals(data.getString("type"))) {
                     ReadableArray elements = data.getArray("data");
                     String[] uuids = new String[elements.size()];
@@ -230,12 +239,42 @@ final class Plugin {
         }
     }
 
+    private void onMotion(ReadableMap motion) {
+        // Other fingers may be on the screen already.
+        int action = motion.getInt("action") & MotionEvent.ACTION_MASK;
+        if (action == MotionEvent.ACTION_MOVE) {
+            return;
+        }
+        ReadableMap pointer = motion.getArray("pointers").getMap(motion.getInt("actionIndex"));
+        boolean isPen = pointer.getInt("toolType") == MotionEvent.TOOL_TYPE_STYLUS;
+        synchronized (penTouch) {
+            Touch touch = isPen ? penTouch : fingerTouch;
+            touch.point = new Point((int) pointer.getDouble("x"), (int) pointer.getDouble("y"));
+            touch.time = SystemClock.uptimeMillis();
+        }
+        if (isPen && action == MotionEvent.ACTION_DOWN) {
+            mainThread.post(tool::onPenDown);
+        }
+    }
+
+    /** Where the button was just tapped, or `null`. Buttons react when the pen or finger is lifted. */
+    private Point findTap() {
+        synchronized (penTouch) {
+            boolean isPen = penTouch.point != null && penTouch.time > fingerTouch.time - HAND_DELAY;
+            Touch touch = isPen ? penTouch : fingerTouch;
+            return SystemClock.uptimeMillis() - touch.time < TAP_AGE ? touch.point : null;
+        }
+    }
+
     /** Opens the popover, or closes it if it is open. */
-    private void onButton() {
+    private void onButton(Point tap) {
+        if (tap != null) {
+            button = tap;
+        }
         int divisions = this.divisions;
         int style = this.style;
         Bitmap panel = this.panel;
-        Point tap = touch;
+        Point place = button;
         Log.i(TAG, "button tapped at " + tap);
         mainThread.post(() -> run(() -> {
             if (popover != null && popover.wasOpen()) {
@@ -243,7 +282,7 @@ final class Plugin {
                 return;
             }
             long begin = System.nanoTime();
-            popover = new Popover(context, tap, panel, divisions, style,
+            popover = new Popover(context, place, panel, divisions, style,
                     new Popover.Listener() {
                         @Override
                         public void onChoice(int[] settings) {
@@ -280,7 +319,7 @@ final class Plugin {
         showButton();
         panel = Popover.drawPanel(this.divisions, style);
         int allowed = this.divisions;
-        Point button = touch;
+        Point button = this.button;
         if (allowed != 0) {
             // Otherwise the first line would not have the width of the pen.
             readPen();

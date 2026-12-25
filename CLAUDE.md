@@ -98,7 +98,9 @@ note app reloading its page 130 ms after any press of a plugin's button.
 
 A plain overlay window, like the dialogs of the host. `HandWriteClient.sendWritable(false)` keeps the pen
 from writing below it, so it must be undone whenever the window closes. Button events have no position,
-so `motion_event` keeps the last touch; the plugin uses it for nothing else. The host reads those from the
+so `motion_event` keeps the last touches of pen and fingers. The one that counts is where the pen or finger
+was lifted: the hand may touch the screen after the pen. The note app ignores presses of more than 0.5 s, and those of
+a second finger. The host reads those from the
 touch screen itself, always as if upright (it never calls `setScreenAngle`), so `adb shell input tap` does
 not cause any and the popover then opens at the middle of the left edge. If the host crashes, the note app may drop the button from the toolbar; the user has
 to add it again.
@@ -107,7 +109,8 @@ to add it again.
 
 `assets/icon_off.png`, for the list of plugins, is made from the SVG next to it: `magick -background none
 -density 384 icon_off.svg -resize 48x48 icon_off.png`. `panel.rs` draws those for the toolbar, which shows
-them at their own size, 48 pixels.
+them at their own size, 48 pixels. Corner marks like those of the pens are not possible: the note app has them
+only for its own buttons (`ButtonTagView`), outside of the space for the icon, and inside it they are in the way.
 
 ## Checks
 

@@ -48,6 +48,9 @@ final class LineTool {
 
         /** Has to call `Snapper.added` with the id. */
         void onLine(int id, int[] line, PenInfo pen);
+
+        /** The screen turned, and the toolbar with it. */
+        void onTurn();
     }
 
     private final Context context;
@@ -75,8 +78,13 @@ final class LineTool {
         public void onDisplayChanged(int id) {
             // A note may open before the screen turns. Lines would end up outside of the page.
             update();
+            if (display.getRotation() != rotation) {
+                rotation = display.getRotation();
+                listener.onTurn();
+            }
         }
     };
+    private int rotation;
     private int divisions;
     private int style;
     private boolean isBusy;
@@ -93,6 +101,7 @@ final class LineTool {
         this.listener = listener;
         display = ((WindowManager) context.getSystemService(Context.WINDOW_SERVICE))
                 .getDefaultDisplay();
+        rotation = display.getRotation();
         pen.type = 10;
         pen.width = 400;
         displays = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
