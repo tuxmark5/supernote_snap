@@ -33,12 +33,17 @@ const REPAIR_INTERVAL: Duration = Duration::from_millis(2);
 /// How often to look for lines on the page.
 const SETTLE_INTERVAL: Duration = Duration::from_millis(10);
 
-/// How long the panel takes to darken pixels. When the ink is emptied before, it stops: they stay gray, or
-/// white if it had not begun, though its memory has them as black.
-const DARKEN_TIME: Duration = Duration::from_millis(300);
+/// How long the panel takes to darken pixels, some 140 ms after it begins. When the ink is emptied before, it
+/// stops: they stay gray, or white if it had not begun, though its memory has them as black. With 300 ms,
+/// `blank` also turned ends of finished lines white, which was visible at times.
+const DARKEN_TIME: Duration = Duration::from_millis(200);
 
-/// How long to wait for the panel to take pixels for white.
-const BLANK_TIME: Duration = Duration::from_millis(40);
+/// How long after the ink was emptied the panel stops darkening: the memory changes some milliseconds before.
+/// What is sent again too early stops as well.
+const STOP_TIME: Duration = Duration::from_millis(15);
+
+/// How long to wait for the panel to take pixels for white, at most. It may be busy for some 55 ms.
+const BLANK_TIME: Duration = Duration::from_millis(120);
 
 /// How many pixels of a line to look at.
 const PROBES: usize = 16;
@@ -150,6 +155,9 @@ struct Follower {
     /// What the panel may still be darkening, and since when.
     fresh: Vec<(Duration, Pixels)>,
 
+    /// When the ink was emptied, until `blank` deals with that.
+    wiped: Option<Duration>,
+
     /// Pixels to darken again once the panel takes them for white, and since when.
     blank: Option<(Duration, Pixels)>,
 
@@ -176,6 +184,7 @@ impl Follower {
             searched: Duration::ZERO,
             drawn: Pixels::new(),
             fresh: Vec::new(),
+            wiped: None,
             blank: None,
             covered: vec![NOT_COVERED; (WIDTH * HEIGHT) as usize],
         })
@@ -306,13 +315,17 @@ impl Follower {
     fn repair(&mut self) {
         let layer = self.layer.clone();
         let is_missing = |x, y| !layer.is_black(x, y) && !layer.is_blank(x, y);
-        let is_wiped = self.lines().any(|line| probes(line).any(|(x, y)| is_missing(x, y)));
+        let mut is_wiped = self.lines().any(|line| probes(line).any(|(x, y)| is_missing(x, y)));
         // The page may also have been drawn anew without them.
         let is_page_new = self
             .lines()
             .any(|line| probes(line).any(|(x, y)| !self.layer.is_page_dark(x, y)));
 
         if !is_wiped && !is_page_new {
+            if self.wiped.take_if(|wiped| now() - *wiped >= STOP_TIME).is_some() {
+                self.blank();
+            }
+
             return self.darken();
         }
 
@@ -323,6 +336,8 @@ impl Follower {
         for &(x, y) in lines.flatten() {
             if is_missing(x, y) {
                 self.layer.fill(x, y);
+                // It often happens right after the page was drawn anew, so while this runs.
+                is_wiped = true;
             }
 
             cover(&self.layer, &mut self.covered, x, y);
@@ -336,7 +351,9 @@ impl Follower {
         self.refresh((area, Pixels::new()));
 
         if is_wiped {
-            self.blank();
+            self.wiped = Some(now());
+            // They are black again.
+            self.fresh.extend(self.blank.take());
         }
     }
 
@@ -346,6 +363,7 @@ impl Follower {
         let fresh = take(&mut self.fresh).into_iter();
         let fresh = fresh.filter(|(since, _)| time - *since < DARKEN_TIME);
         let blank = self.blank.take().into_iter();
+        // Those that are left are still on their way.
         let mut pixels: Pixels = fresh.chain(blank).flat_map(|(_, pixels)| pixels).collect();
         pixels.sort_unstable();
         pixels.dedup();
@@ -366,21 +384,29 @@ impl Follower {
         }
     }
 
-    /// Goes on with `blank`.
+    /// Goes on with `blank`. Each pixel waits for the panel by itself: those that go black too early stay as they
+    /// are.
     fn darken(&mut self) {
-        let is_ready = |(since, pixels): &mut (Duration, Pixels)| {
-            now() - *since > BLANK_TIME || !probes(pixels).any(|(x, y)| self.layer.is_shown(x, y))
-        };
-
-        let Some((_, mut pixels)) = self.blank.take_if(is_ready) else { return };
+        let Some((since, mut pixels)) = self.blank.take() else { return };
+        let time = now();
         pixels.retain(|&(x, y)| self.layer.is_blank(x, y));
 
-        for &(x, y) in &pixels {
+        let (waiting, ready): (Pixels, Pixels) = pixels
+            .into_iter()
+            .partition(|&(x, y)| time - since < BLANK_TIME && self.layer.is_shown(x, y));
+
+        for &(x, y) in &ready {
             self.layer.fill(x, y);
         }
 
-        self.refresh((pixels.iter().copied().fold(None, join), Pixels::new()));
-        self.fresh.push((now(), pixels));
+        if !ready.is_empty() {
+            self.refresh((ready.iter().copied().fold(None, join), Pixels::new()));
+            self.fresh.push((time, ready));
+        }
+
+        if !waiting.is_empty() {
+            self.blank = Some((since, waiting));
+        }
     }
 
     /// Changes the stroke. Only touches pixels that differ, as the display takes longer for larger areas.

@@ -59,12 +59,15 @@ being drawn. All of this is needed for lines to neither blink, turn gray nor mis
 - A line on the page is no sign that it was added: the display merges ink into the page for up to 230 ms. A line
   only settles after `Snapper.added`, and once the page has kept it for `SETTLE_TIME`.
 - Emptying the ink also cancels what the panel is still darkening, while its memory has it as black. `blank` and
-  `darken` have the panel do that again for what was drawn in the last 0.3 s.
+  `darken` have the panel do that again for what was drawn in the last 0.2 s, by turning it white in between.
+  The panel sometimes carries that out in full, which leaves parts of lines white for 0.2 s. So touch as few
+  pixels as possible: with 0.3 s the ends of finished lines vanished at times. Dark gray in between was worse,
+  lines flickered several times per page.
 - Holding lines back until the pen rests made them blink afterwards.
 
 `build.nu --install --replay` makes a build that draws fast lines by itself, see `replay.rs`: clear the page,
 turn snapping on, then set the property. The memory of the display shows blinks, but neither gray lines nor
-missing parts; those take a photo or a slow-motion video. The last cells of a line may still show 25-50 ms late.
+missing parts; those take a photo or a slow-motion video. Artifacts are rare: two pages without any have proved nothing.
 
 ## Styles
 
