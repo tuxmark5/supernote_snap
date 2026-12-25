@@ -3,6 +3,7 @@
 //! starts it, with the time from one line to the next. With `:1` after it, each line starts in one column of the
 //! grid and jumps to the next at another time, and only every other column is used. With `:2`, the second of four
 //! lines jumps from the second column to the third, and the next one is drawn where it was erased.
+//! With `:3` the lines are diagonal, which takes snapping in any direction.
 
 use std::{ffi::CStr, thread, time::Duration};
 
@@ -73,6 +74,7 @@ impl Replay {
             // The middle of the stroke counts. Each line jumps a little earlier than the one before.
             1 => 182 + 119 * line + jump,
             2 => 170 + 295 * (line / 4) + [0, 71 + jump, 59, 177][line as usize % 4],
+            3 => 170 + 59 * line + (354.0 * along) as i32,
             _ => 170 + 59 * line,
         };
 

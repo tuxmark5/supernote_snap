@@ -18,9 +18,9 @@ pub struct Point {
 
 /**************************************************************************************************/
 
-/// The horizontal or vertical line between two points of the grid that a stroke from `a` to `b` stands for,
-/// if any.
-pub fn snap(a: Point, b: Point, grid: &Grid) -> Option<[Point; 2]> {
+/// The line between two points of the grid that a stroke from `a` to `b` stands for, if any. It is horizontal or
+/// vertical unless lines are free to go in any direction.
+pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<[Point; 2]> {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
 
     if dx.hypot(dy) < grid.pitch * MIN_LENGTH {
@@ -32,7 +32,12 @@ pub fn snap(a: Point, b: Point, grid: &Grid) -> Option<[Point; 2]> {
         y: (a.y + b.y) / 2.0,
     };
 
-    let line = if dy.abs() <= dx.abs() * MAX_SLOPE {
+    let line = if is_free {
+        [a, b].map(|p| Point {
+            x: nearest(&grid.columns, p.x),
+            y: nearest(&grid.rows, p.y),
+        })
+    } else if dy.abs() <= dx.abs() * MAX_SLOPE {
         let y = nearest(&grid.rows, middle.y);
         [a, b].map(|p| Point { x: nearest(&grid.columns, p.x), y })
     } else if dx.abs() <= dy.abs() * MAX_SLOPE {
@@ -74,7 +79,26 @@ mod tests {
 
     fn snap(a: (f64, f64), b: (f64, f64), divisions: u32) -> Option<[(f64, f64); 2]> {
         let point = |(x, y)| Point { x, y };
-        super::snap(point(a), point(b), &grid(divisions)).map(|line| line.map(|p| (p.x, p.y)))
+        super::snap(point(a), point(b), &grid(divisions), false)
+            .map(|line| line.map(|p| (p.x, p.y)))
+    }
+
+    #[test]
+    fn joins_any_points_if_free() {
+        let snap = |a: (f64, f64), b: (f64, f64)| {
+            let point = |(x, y)| Point { x, y };
+            super::snap(point(a), point(b), &grid(1), true).map(|line| line.map(|p| (p.x, p.y)))
+        };
+
+        assert_eq!(
+            snap((90.0, 130.0), (430.0, 250.0)),
+            Some([(81.0, 140.0), (435.0, 258.0)])
+        );
+        assert_eq!(
+            snap((430.0, 150.0), (90.0, 130.0)),
+            Some([(435.0, 140.0), (81.0, 140.0)])
+        );
+        assert_eq!(snap((62.0, 62.0), (100.0, 100.0)), None);
     }
 
     #[test]

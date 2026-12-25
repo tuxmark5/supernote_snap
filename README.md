@@ -1,7 +1,6 @@
 # supernote_snap
 
-A plugin for the Supernote Nomad that draws exactly horizontal and vertical lines,
-aligned with the 5 mm grid template. Written in Rust with a bit of Java, without React Native code.
+A plugin for the Supernote Nomad that draws straight lines between points of the 5 mm grid template. Written in Rust with a bit of Java, without React Native code.
 
 ## Use
 
@@ -11,14 +10,17 @@ aligned with the 5 mm grid template. Written in Rust with a bit of Java, without
 2. grid: lines start and end where the lines of the template cross
 3. half grid: also halfway between them, in the middle of cells
 
+The last one there is a switch that goes with either grid: lines may go in any direction, between any two points.
+Without it they are exactly horizontal or vertical.
+
 The lower row has the style of the lines: solid, dashed, dotted or double. Lines of any style are a single
-element, so the eraser for whole strokes removes them with one touch. Up close, a few faint specks show in
-the gaps.
+element, so the eraser for whole strokes removes them with one touch. Up close, a faint thin
+line shows in the gaps, unless a line of the template covers it.
 
 It starts out under *Plugins*: to have it on the toolbar itself, add it there with *Customize Toolbar*.
 
 While it is on, the pen draws lines only: a preview shows the line between the nearest points of the grid,
-and lifting the pen adds it to the page, as one step to undo. Strokes that are too short, or too far from
+and lifting the pen adds it to the page, as one step to undo. Strokes that are too short, or (unless any direction is on) too far from
 horizontal and vertical, add nothing. The erasers do not work either: turn it off to erase or write. Dashes
 and dots keep their places on the grid whatever the width of the pen. The positions are those of the 5 mm
 template, whatever template the page has.

@@ -115,6 +115,10 @@ pub struct Finished {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub divisions: u32,
+
+    /// Whether lines may go in any direction.
+    pub is_free: bool,
+
     pub style: Style,
 
     /// In the units of the note.
@@ -616,7 +620,7 @@ impl Stroke {
     fn update(&mut self, options: Options) -> bool {
         let (width, height) = screen(self.rotation);
         let grid = Grid::new(width, height, options.divisions).filter(|_| self.is_allowed);
-        self.line = grid.and_then(|grid| snap(self.start, self.end, &grid));
+        self.line = grid.and_then(|grid| snap(self.start, self.end, &grid, options.is_free));
         let shape = self.line.map(|line| (line, options));
 
         if shape == self.shape {
@@ -751,33 +755,47 @@ fn pixels(
     thickness: f64,
 ) -> impl Iterator<Item = (i32, i32)> + use<> {
     let bars = bars(line, style, thickness);
-    let radius = (thickness / 100.0).max(1.0) / 2.0;
-    let [a, b] = line;
-
-    let solid = [
-        a.x.min(b.x) - radius,
-        a.y.min(b.y) - radius,
-        a.x.max(b.x) + radius,
-        a.y.max(b.y) + radius,
-    ];
-
     let is_solid = bars.is_empty();
-    let areas = if is_solid { vec![solid] } else { bars };
+    let bars = if is_solid {
+        vec![(line, (thickness / 100.0).max(1.0))]
+    } else {
+        bars
+    };
 
-    areas
-        .into_iter()
-        .flat_map(|[left, top, right, bottom]| {
-            let columns = left.floor() as i32..right.ceil() as i32;
-            let rows = top.floor() as i32..bottom.ceil() as i32;
-            rows.flat_map(move |y| columns.clone().map(move |x| (x, y)))
+    bars.into_iter()
+        .flat_map(move |(line, thickness)| fill(line, thickness / 2.0, is_solid))
+}
+
+/// The pixels within some distance of a line, with round ends or straight ones.
+fn fill(
+    [a, b]: [Point; 2],
+    radius: f64,
+    is_round: bool,
+) -> impl Iterator<Item = (i32, i32)> + use<> {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length = dx.hypot(dy).max(f64::MIN_POSITIVE);
+    let (left, right) = (a.x.min(b.x) - radius, a.x.max(b.x) + radius);
+    let rows = (a.y.min(b.y) - radius).floor() as i32..(a.y.max(b.y) + radius).ceil() as i32;
+
+    rows.flat_map(move |row| {
+        let y = f64::from(row) + 0.5 - a.y;
+
+        // Long lines would take too long otherwise.
+        let (from, to) = if dy == 0.0 {
+            (left, right)
+        } else {
+            let (middle, reach) = (a.x + y * dx / dy, radius * length / dy.abs());
+            (left.max(middle - reach), right.min(middle + reach))
+        };
+
+        (from.floor() as i32..to.ceil() as i32).filter_map(move |column| {
+            let x = f64::from(column) + 0.5 - a.x;
+            let (along, across) = ((x * dx + y * dy) / length, (y * dx - x * dy) / length);
+            let beyond = along - along.clamp(0.0, length);
+            let is_inside = beyond.hypot(across) <= radius && (is_round || beyond == 0.0);
+            is_inside.then_some((column, row))
         })
-        .filter(move |&(x, y)| {
-            // The ends are round.
-            let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-            let dx = x - x.clamp(a.x.min(b.x), a.x.max(b.x));
-            let dy = y - y.clamp(a.y.min(b.y), a.y.max(b.y));
-            !is_solid || dx.hypot(dy) <= radius
-        })
+    })
 }
 
 /// The width and height of the display as turned.
@@ -821,6 +839,7 @@ mod tests {
 
     const OPTIONS: Options = Options {
         divisions: 1,
+        is_free: false,
         style: Style::Solid,
         thickness: 400.0,
         rotation: 3,
@@ -878,6 +897,35 @@ mod tests {
         assert_eq!(rows, HashSet::from([110, 111, 112, 113]));
         assert!(pixels.contains(&(107, 111)) && !pixels.contains(&(107, 110)));
         assert_eq!(pixels.iter().map(|p| p.0).max(), Some(169));
+    }
+
+    #[test]
+    fn fills_lines_of_any_direction() {
+        let a = Point { x: 109.0, y: 230.0 };
+
+        for (x, y) in [
+            (109.0, 112.0),
+            (286.0, 230.0),
+            (286.0, 53.0),
+            (168.0, 820.0),
+            (40.0, 171.0),
+        ] {
+            let b = Point { x, y };
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+
+            let expected: HashSet<_> = (0..400)
+                .flat_map(|x| (0..900).map(move |y| (x, y)))
+                .filter(|&(x, y)| {
+                    let (x, y) = (f64::from(x) + 0.5 - a.x, f64::from(y) + 0.5 - a.y);
+                    let along = ((x * dx + y * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                    (x - along * dx).hypot(y - along * dy) <= 2.0
+                })
+                .collect();
+
+            let pixels: Pixels = pixels([a, b], Style::Solid, 400.0).collect();
+            assert_eq!(pixels.len(), expected.len());
+            assert_eq!(HashSet::from_iter(pixels), expected);
+        }
     }
 
     #[test]

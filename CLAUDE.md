@@ -76,7 +76,7 @@ being drawn. All of this is needed for lines to neither blink, turn gray nor mis
 
 `build.nu --install --replay` makes a build that draws fast lines by itself, see `replay.rs`: clear the page,
 turn snapping on, then set the property. With `:1` at its end the lines jump to the next column on their way, which
-tests erasing. After installing, the note page may ignore lines and "clear page" (`isLoadNoteDateFinish false` in
+tests erasing. With `:3` they are diagonal (turn on any direction). After installing, the note page may ignore lines and "clear page" (`isLoadNoteDateFinish false` in
 logcat) until it is turned there and back. The memory of the display shows blinks, but neither gray lines nor
 missing parts nor leftovers; those take a photo or a slow-motion video. Artifacts are rare: two pages without any have proved nothing.
 
@@ -84,11 +84,14 @@ missing parts nor leftovers; those take a photo or a slow-motion video. Artifact
 
 The note app draws every stroke without gaps: it ignores `flagDraw`, joins distant points and makes its own
 outlines (outlines that a plugin passes only confuse the eraser). Pressure only makes strokes thinner. But
-the marker (pen type 11) leaves a dot every 3.74 pixels, which at thickness 100 are mere specks. `style.rs`
+the marker (pen type 11) leaves a dot every 3.74 pixels, which at thickness 100 is a faint thin line. `style.rs`
 therefore goes over each bar until it is black and crosses gaps once.
 
 - Dashes as separate elements do not work out: plugins hear about the eraser for areas (pen type 16) but
   not about the one for whole strokes, so they could not remove the rest.
+- That faint line is there in all gaps, most visible on diagonals and between the lines of the template. Crossing
+  gaps of diagonals in horizontal and vertical steps shows more, not less.
+- `Turn` lays diagonals flat, so that all styles are made as if horizontal.
 - A line takes about 30-85 KB in the note, dotted ones the most.
 
 ## Popover

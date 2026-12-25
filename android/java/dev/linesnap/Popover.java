@@ -32,6 +32,7 @@ final class Popover extends View {
     private final WindowManager windows;
     private final Listener listener;
     private final int divisions;
+    private final boolean isFree;
     private final int style;
     private final int[] place;
     private final Bitmap panel;
@@ -40,15 +41,16 @@ final class Popover extends View {
     private long closedOutside = Long.MIN_VALUE / 2;
 
     /** Takes a while, so better not when the user already waits. */
-    static Bitmap drawPanel(int divisions, int style) {
-        return toBitmap(Snapper.panel(divisions, style), Snapper.panelWidth());
+    static Bitmap drawPanel(int divisions, boolean isFree, int style) {
+        return toBitmap(Snapper.panel(divisions, isFree, style), Snapper.panelWidth());
     }
 
     /** Opens next to where the button was tapped, if that is known. The panel must be for the settings. */
-    Popover(Context context, Point tap, Bitmap panel, int divisions, int style, Listener listener) {
+    Popover(Context context, Point tap, Bitmap panel, int divisions, boolean isFree, int style, Listener listener) {
         super(context);
         windows = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         this.divisions = divisions;
+        this.isFree = isFree;
         this.style = style;
         this.listener = listener;
         Point screen = new Point();
@@ -116,7 +118,7 @@ final class Popover extends View {
             closedOutside = SystemClock.uptimeMillis();
             close();
         } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            int[] settings = Snapper.tap(event.getX(), event.getY(), divisions, style);
+            int[] settings = Snapper.tap(event.getX(), event.getY(), divisions, isFree, style);
             if (settings != null) {
                 close();
                 listener.onChoice(settings);

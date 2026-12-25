@@ -1,8 +1,8 @@
 package dev.linesnap;
 
 /**
- * The part in Rust. Settings are into how many parts to divide the cells of the grid, or 0 for off, and the
- * style: 0 is solid, 1 dashed, 2 dotted and 3 double.
+ * The part in Rust. Settings are into how many parts to divide the cells of the grid, or 0 for off, whether
+ * lines may go in any direction, and the style: 0 is solid, 1 dashed, 2 dotted and 3 double.
  */
 final class Snapper {
     /** The width and height of `icon`. */
@@ -23,7 +23,7 @@ final class Snapper {
      * Lets the pen draw lines, or not with 0 divisions. Takes the thickness in the units of notes and the
      * rotation of the display. Busy means that the pen is needed for something else.
      */
-    static native void set(int session, int divisions, int style, int thickness, int rotation,
+    static native void set(int session, int divisions, boolean isFree, int style, int thickness, int rotation,
             boolean isToolbarRight, boolean isBusy);
 
     /**
@@ -51,14 +51,14 @@ final class Snapper {
             int x, int y, int rotation, int screenWidth, int screenHeight);
 
     /** The pixels of the panel to choose settings with, with empty space at both sides for the pointer. */
-    static native int[] panel(int divisions, int style);
+    static native int[] panel(int divisions, boolean isFree, int style);
 
     /** The pixels of that space at one side, as tall as the panel; takes the last two values of `place`. */
     static native int[] pointer(int isRight, int y);
 
-    /** The divisions and style after a tap on the panel, or null. */
-    static native int[] tap(float x, float y, int divisions, int style);
+    /** The divisions, 1 if lines may go in any direction, and the style after a tap on the panel, or null. */
+    static native int[] tap(float x, float y, int divisions, boolean isFree, int style);
 
     /** The pixels of the icon for the toolbar. */
-    static native int[] icon(int divisions, int style);
+    static native int[] icon(int divisions, boolean isFree, int style);
 }

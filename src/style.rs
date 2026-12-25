@@ -44,28 +44,88 @@ struct Bar {
 
 /**************************************************************************************************/
 
-/// The left, top, right and bottom of the bars that make up a horizontal or vertical line; none if it is
-/// solid.
-pub fn bars(line: [Point; 2], style: Style, thickness: f64) -> Vec<[f64; 4]> {
-    let rows = rows(thickness);
+/// How to get back from a line that was laid flat.
+#[derive(Clone, Copy)]
+enum Turn {
+    None,
+    Flip,
 
-    split(line, style, rows)
+    /// Around the start of the line, into this direction.
+    Rotate {
+        start: Point,
+        along: Point,
+    },
+}
+
+/**************************************************************************************************/
+
+impl Turn {
+    /// Lays a line flat. Horizontal ones stay where they are, others get where their pixels stay whole.
+    fn new([a, b]: [Point; 2]) -> ([Point; 2], Self) {
+        if a.y == b.y {
+            return ([a, b], Self::None);
+        }
+
+        if a.x == b.x {
+            return ([a, b].map(flip), Self::Flip);
+        }
+
+        let (start, end) = if a.x < b.x { (a, b) } else { (b, a) };
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        let length = dx.hypot(dy);
+        let along = Point { x: dx / length, y: dy / length };
+        let flat = [0.0, length].map(|x| Point { x, y: 0.0 });
+
+        (flat, Self::Rotate { start, along })
+    }
+
+    fn undo(self, p: Point) -> Point {
+        match self {
+            Self::None => p,
+            Self::Flip => flip(p),
+            Self::Rotate { start, along } => Point {
+                x: start.x + p.x * along.x - p.y * along.y,
+                y: start.y + p.x * along.y + p.y * along.x,
+            },
+        }
+    }
+}
+
+/**************************************************************************************************/
+
+/// The bars that make up a line: where the middle of each begins and ends, and how thick they are. None if the
+/// line is solid.
+pub fn bars(line: [Point; 2], style: Style, thickness: f64) -> Vec<([Point; 2], f64)> {
+    let rows = rows(thickness);
+    let (flat, turn) = Turn::new(line);
+
+    // Pixels have their middle half a pixel further, in both directions.
+    let shift = if matches!(turn, Turn::Rotate { .. }) {
+        0.5
+    } else {
+        0.0
+    };
+
+    split(flat, style, rows)
         .into_iter()
         .map(|bar| {
-            if is_horizontal(line) {
-                [bar.start, bar.top, bar.end, bar.top + rows]
-            } else {
-                [bar.top, bar.start, bar.top + rows, bar.end]
-            }
+            let y = bar.top + rows / 2.0 - shift;
+
+            let middle = [bar.start, bar.end].map(|x| {
+                let p = turn.undo(Point { x, y });
+                Point { x: p.x + shift, y: p.y + shift }
+            });
+
+            (middle, rows)
         })
         .collect()
 }
 
 /**************************************************************************************************/
 
-/// The path of a single stroke that looks like several bars, for a horizontal or vertical line.
+/// The path of a single stroke that looks like several bars.
 ///
-/// The note app cannot leave gaps in a stroke, but the thinnest marker only leaves a few specks where it
+/// The note app cannot leave gaps in a stroke, but the thinnest marker only leaves a faint line where it
 /// passes once. So it goes over the bars until they are black and crosses the gaps a single time.
 pub fn draw(line: [Point; 2], style: Style, thickness: f64) -> Vec<Point> {
     if style == Style::Solid {
@@ -73,14 +133,11 @@ pub fn draw(line: [Point; 2], style: Style, thickness: f64) -> Vec<Point> {
     }
 
     let rows = rows(thickness);
-    let across = if is_horizontal(line) {
-        line[0].y
-    } else {
-        line[0].x
-    };
+    let (flat, turn) = Turn::new(line);
+    let across = flat[0].y;
     let mut path = Vec::new();
 
-    for bar in split(line, style, rows) {
+    for bar in split(flat, style, rows) {
         // Enters and leaves in the middle, for the shortest way between bars.
         let middle = |x| Point { x, y: across.round() };
 
@@ -95,16 +152,8 @@ pub fn draw(line: [Point; 2], style: Style, thickness: f64) -> Vec<Point> {
         }
     }
 
-    if !is_horizontal(line) {
-        path.iter_mut().for_each(|p| *p = flip(*p));
-    }
-
-    path
+    path.into_iter().map(|p| turn.undo(p)).collect()
 }
-
-/**************************************************************************************************/
-
-fn is_horizontal(line: [Point; 2]) -> bool { line[0].y == line[1].y }
 
 /**************************************************************************************************/
 
@@ -117,13 +166,8 @@ fn rows(thickness: f64) -> f64 { (thickness / UNITS_PER_PIXEL).round().max(2.0) 
 
 /**************************************************************************************************/
 
-/// The bars of a line, as if it was horizontal.
-fn split(line: [Point; 2], style: Style, rows: f64) -> Vec<Bar> {
-    let [a, b] = if is_horizontal(line) {
-        line
-    } else {
-        line.map(flip)
-    };
+/// The bars of a line that is flat.
+fn split([a, b]: [Point; 2], style: Style, rows: f64) -> Vec<Bar> {
     let (start, end) = (a.x.min(b.x), a.x.max(b.x));
     let length = end - start;
 
@@ -293,6 +337,29 @@ mod tests {
 
         let hops = path.windows(2).filter(|p| (p[1].y - p[0].y).abs() > 1.0);
         assert_eq!(hops.count(), 1);
+    }
+
+    #[test]
+    fn diagonal_lines_are_the_same_but_turned() {
+        let (a, b) = (Point { x: 111.0, y: 403.0 }, Point { x: 347.0, y: 226.0 });
+        let flat = [Point { x: 0.0, y: 0.0 }, Point { x: 295.0, y: 0.0 }];
+
+        for style in [Style::Dashed, Style::Dotted, Style::Double] {
+            let path = draw([a, b], style, THICKNESS);
+            assert_eq!(draw([b, a], style, THICKNESS), path);
+
+            let expected = draw(flat, style, THICKNESS);
+            assert_eq!(path.len(), expected.len());
+
+            for (p, flat) in path.iter().zip(expected) {
+                let (x, y) = (p.x - a.x, p.y - a.y);
+                let (along, across) = (x * 0.8 - y * 0.6, x * 0.6 + y * 0.8);
+                assert!((along - flat.x).hypot(across - flat.y) < 1e-6);
+            }
+
+            let count = bars([a, b], style, THICKNESS).len();
+            assert_eq!(count, bars(flat, style, THICKNESS).len());
+        }
     }
 
     #[test]

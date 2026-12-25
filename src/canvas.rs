@@ -49,6 +49,20 @@ impl Canvas {
         self.rect(frame, bounds, radius, shade);
     }
 
+    /// Fills a bar between two points.
+    pub fn bar(&mut self, frame: Frame, [a, b]: [[f64; 2]; 2], thickness: f64, shade: u8) {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let (length, half) = (dx.hypot(dy), thickness / 2.0);
+        let (left, top) = (a[0].min(b[0]) - half, a[1].min(b[1]) - half);
+        let bounds = [left, top, dx.abs() + thickness, dy.abs() + thickness];
+
+        self.fill(frame, bounds, shade, |x, y| {
+            let (x, y) = (x - a[0], y - a[1]);
+            let (along, across) = ((x * dx + y * dy) / length, (y * dx - x * dy) / length);
+            (0.0..=length).contains(&along) && across.abs() <= half
+        });
+    }
+
     fn fill(
         &mut self,
         frame: Frame,
