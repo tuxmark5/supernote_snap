@@ -66,8 +66,10 @@ being drawn. All of this is needed for lines to neither blink, turn gray nor mis
   only settles after `Snapper.added`, and once the page has kept it for `SETTLE_TIME`.
 - Emptying the ink also cancels what the panel is still darkening or lightening, while its memory has it as done.
   `redo` repaints what was drawn or erased in the last 0.65 s (`Layer::redo`) each time. With 0.3 s, pieces of
-  erased lines stayed on the screen at times. Finished lines are repainted as a whole: the first one in a note that
-  was just opened was partly invisible at times, for reasons unknown.
+  erased lines stayed on the screen at times. Lines are repainted as a whole until the
+  panel was left alone for `PAINT_TIME`, or for `PAINT_LIMIT` at most.
+- Erased spots are erased again for a while (`gone`). They have to leave that list once something is drawn there: a
+  line drawn where the one before had jumped away from lost that part. `debug.linesnap.replay ID:20:330:2` draws that.
 - Do not turn pixels white (or dark gray) to have them darkened again: the panel sometimes carries that out in
   full, which left gaps in lines, some of them for good.
 - Holding lines back until the pen rests made them blink afterwards.

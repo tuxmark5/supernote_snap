@@ -20,6 +20,14 @@ const TOOLBAR: f64 = 100.0;
 /// again, as the display merges the two when the note app empties the ink.
 const SETTLE_TIME: Duration = Duration::from_millis(350);
 
+/// How long the panel has to be left alone after it was asked to paint a line. If the ink is emptied before, parts of
+/// it may be missing for good, so they are painted again.
+const PAINT_TIME: Duration = Duration::from_millis(400);
+
+/// When to let go of a line regardless of that, after it was drawn: whoever draws three lines per second never
+/// leaves the panel alone. Until then it was painted about four times.
+const PAINT_LIMIT: Duration = Duration::from_millis(1300);
+
 /// How long to wait for that after a line was added. Gray ones are not recognized on the page.
 const ARRIVAL_TIME: Duration = Duration::from_millis(2500);
 
@@ -260,9 +268,6 @@ impl Follower {
         stroke.update(options);
         self.show(stroke.pixels);
         let line = stroke.line?;
-        // The panel may have dropped parts of it, such as in a note that was just opened. Once it is added, the
-        // ink is emptied and `redo` repaints all of it.
-        self.fresh.push((now(), self.drawn.clone()));
         self.count = self.count.wrapping_add(1);
         self.settling.push(Settling::new(self.count, take(&mut self.drawn)));
 
@@ -347,13 +352,14 @@ impl Follower {
         // Not `lines`, which borrows all of it.
         let lines = self.settling.iter().map(|line| &line.pixels).chain([&self.drawn]);
 
-        for &(x, y) in lines.flatten() {
-            if is_missing(x, y) {
-                self.layer.fill(x, y);
-                // It often happens right after the page was drawn anew, so while this runs.
-                is_wiped = true;
-            }
+        // First of all, as the panel may turn them white otherwise. The newest are at the end.
+        for &(x, y) in lines.clone().rev().flatten() {
+            // It often happens right after the page was drawn anew, so while this runs.
+            is_wiped |= self.layer.fill(x, y);
+        }
 
+        for &(x, y) in lines.flatten() {
+            is_wiped |= self.layer.fill(x, y);
             cover(&self.layer, &mut self.covered, x, y);
 
             // Usually the panel still has them. Large areas would only keep it from showing new pixels.
@@ -378,6 +384,13 @@ impl Follower {
         self.fresh.retain(|(since, _)| is_recent(since));
         let mut pixels: Pixels =
             self.fresh.iter().flat_map(|(_, pixels)| pixels).copied().collect();
+
+        // The panel may have dropped any part of a line, such as in a note that was just opened.
+        for line in &mut self.settling {
+            line.painted = time;
+            pixels.extend(&line.pixels);
+        }
+
         pixels.sort_unstable();
         pixels.dedup();
         // Some may be erased since.
@@ -445,6 +458,11 @@ impl Follower {
             area = join(area, (x, y));
         }
 
+        // Otherwise they would be erased once more after the line has settled.
+        for (_, pixels) in &mut self.gone {
+            pixels.retain(|&(x, y, _)| added.binary_search(&(x, y)).is_err());
+        }
+
         let time = now();
         self.fresh.retain(|(since, _)| time.saturating_sub(*since) < REPAINT_TIME);
         self.fresh.push((time, added));
@@ -505,23 +523,35 @@ struct Settling {
 
     /// Since when the page has it.
     found: Option<Duration>,
+
+    drawn: Duration,
+
+    /// When the panel was last asked to paint it.
+    painted: Duration,
 }
 
 /**************************************************************************************************/
 
 impl Settling {
     fn new(id: i32, pixels: Pixels) -> Self {
+        let time = now();
+
         Self {
             id,
             pixels,
-            until: now() + ADD_TIME,
+            until: time + ADD_TIME,
             is_added: false,
             found: None,
+            drawn: time,
+            painted: time,
         }
     }
 
     fn is_settled(&self, time: Duration) -> bool {
-        self.found.is_some_and(|found| time.saturating_sub(found) >= SETTLE_TIME)
+        let is_painted = time.saturating_sub(self.painted) >= PAINT_TIME
+            || time.saturating_sub(self.drawn) >= PAINT_LIMIT;
+
+        is_painted && self.found.is_some_and(|found| time.saturating_sub(found) >= SETTLE_TIME)
     }
 
     fn is_over(&self, time: Duration) -> bool { self.is_settled(time) || self.until <= time }

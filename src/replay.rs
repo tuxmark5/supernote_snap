@@ -1,7 +1,8 @@
 //! Draws lines without a pen, to test a build with the feature `replay` on the tablet: snapping has to be on
 //! and the note open upright on its left side. `setprop debug.linesnap.replay ID:LINES:MILLISECONDS`
 //! starts it, with the time from one line to the next. With `:1` after it, each line starts in one column of the
-//! grid and jumps to the next at another time, and only every other column is used.
+//! grid and jumps to the next at another time, and only every other column is used. With `:2`, the second of four
+//! lines jumps from the second column to the third, and the next one is drawn where it was erased.
 
 use std::{ffi::CStr, thread, time::Duration};
 
@@ -26,7 +27,7 @@ pub struct Replay {
     begin: Duration,
     lines: u32,
     line_time: Duration,
-    is_jumping: bool,
+    pattern: u32,
 }
 
 /**************************************************************************************************/
@@ -42,7 +43,7 @@ impl Replay {
             let mut numbers = property.split(':').skip(1).map_while(|n| n.parse::<u32>().ok());
             self.lines = numbers.next().unwrap_or(0);
             self.line_time = Duration::from_millis(numbers.next().unwrap_or(320).max(20).into());
-            self.is_jumping = numbers.next() == Some(1);
+            self.pattern = numbers.next().unwrap_or(0);
             self.started = property;
             self.begin = now();
         }
@@ -65,11 +66,14 @@ impl Replay {
         let along = (part.as_secs_f64() / stroke_time.as_secs_f64()).min(1.0);
         let y = 705 + (470.0 * along) as i32;
 
-        let x = if self.is_jumping {
+        let jump = (60.0 * along) as i32;
+        let line = line as i32;
+
+        let x = match self.pattern {
             // The middle of the stroke counts. Each line jumps a little earlier than the one before.
-            182 + 119 * line as i32 + (60.0 * along) as i32
-        } else {
-            170 + 59 * line as i32
+            1 => 182 + 119 * line + jump,
+            2 => 170 + 295 * (line / 4) + [0, 71 + jump, 59, 177][line as usize % 4],
+            _ => 170 + 59 * line,
         };
 
         samples.push(Sample {
