@@ -51,10 +51,9 @@ final class Plugin {
     private Handler handler;
 
     private boolean enabled = false;
-    /** The page that Rust has the grid of, and what that is like. */
+    /** The page that Rust has looked for a grid on, and whether there is one. */
     private String gridPage;
-    private String gridText = "";
-    private String last = "none yet";
+    private boolean hasGrid = false;
 
     private interface Task {
         void run() throws Throwable;
@@ -89,7 +88,7 @@ final class Plugin {
         post(() -> {
             app.reportSdkVersion(SDK_VERSION);
             app.onMounted();
-            registerButton();
+            showButton();
             HostCommonAPI.getInstance().registerPenUpListener(app, 1, "event_pen_up", 1);
             Log.i(TAG, "started without JS");
         });
@@ -104,24 +103,27 @@ final class Plugin {
             try {
                 task.run();
             } catch (Throwable error) {
-                last = "failed: " + error;
                 Log.e(TAG, "failed", error);
             }
         });
     }
 
-    private void registerButton() {
+    /**
+     * Shows whether snapping is on. Registering the button again replaces it, wherever the user has put
+     * it; `modifyButton` would not make the note app draw it anew.
+     */
+    private void showButton() {
         WritableMap button = Arguments.createMap();
         button.putInt("id", BUTTON);
         button.putString("name", "Line Snap");
-        button.putString("icon", app.getPluginPath() + "/icon.png");
+        button.putString("icon", app.getPluginPath() + (enabled ? "/icon_on.png" : "/icon.png"));
         button.putInt("showType", 0);
 
         WritableArray apps = Arguments.createArray();
         apps.pushString("NOTE");
 
         PluginButtonAPI.getInstance().registerButton(app, SIDE_BUTTON, apps, button, new PromiseImpl(
-                result -> Log.i(TAG, "button registered"),
+                result -> {},
                 error -> Log.e(TAG, "no button: " + Arrays.toString(error))));
     }
 
@@ -153,16 +155,24 @@ final class Plugin {
     }
 
     private void onButton() {
-        String text;
+        String problem;
         try {
-            text = toggle();
+            problem = toggle();
         } catch (Throwable error) {
             Log.e(TAG, "failed", error);
-            text = "Line snap failed: " + error.getMessage();
+            problem = "Line Snap failed: " + error.getMessage();
         }
+        showButton();
+        Log.i(TAG, enabled ? "on" : "off");
+        if (problem != null) {
+            showDialog(problem);
+        }
+    }
+
+    private void showDialog(String text) {
         Log.i(TAG, text);
-        HostUIAPI.getInstance().showRattaDialog(context.getCurrentActivity(), text, "Close", "OK", true,
-                new RattaDialogListener() {
+        HostUIAPI.getInstance().showRattaDialog(context.getCurrentActivity(), text, "Close", "OK",
+                false, new RattaDialogListener() {
                     @Override
                     public void onConfirm() {}
 
@@ -171,21 +181,22 @@ final class Plugin {
                 });
     }
 
+    /** Returns what the user should know, if anything. */
     private String toggle() throws Exception {
         if (enabled) {
             enabled = false;
-            return "Line snap is OFF\nLast stroke: " + last;
+            return null;
         }
         for (String permission : PERMISSIONS) {
             if (!isAllowed(permission)) {
-                return "Line snap needs to read and change the note";
+                return "Line Snap needs to read and change the note";
             }
         }
         // The template may have changed in the meantime.
         gridPage = null;
         loadGrid(currentPath(), currentPage());
         enabled = true;
-        return "Line snap is ON\nTemplate: " + gridText;
+        return hasGrid ? null : "Line Snap is on, but this page has no grid to snap to";
     }
 
     private void onPenUp(String[] uuids) {
@@ -196,7 +207,6 @@ final class Plugin {
                     snap(element);
                 }
             } catch (Throwable error) {
-                last = "failed: " + error;
                 Log.e(TAG, "failed", error);
             } finally {
                 app.removeTrail(uuid);
@@ -225,8 +235,7 @@ final class Plugin {
                 + " to locate, " + millis(snapped - located) + " to snap";
 
         if (line == null) {
-            last = "left alone: " + about;
-            Log.i(TAG, last);
+            Log.i(TAG, "left alone: " + about);
             return;
         }
 
@@ -258,9 +267,8 @@ final class Plugin {
             app.removeTrail(created.getUUID());
         }
 
-        last = "snapped to " + Arrays.toString(line) + ": " + about + ", "
-                + millis(System.nanoTime() - snapped) + " to replace";
-        Log.i(TAG, last);
+        Log.i(TAG, "snapped to " + Arrays.toString(line) + ": " + about + ", "
+                + millis(System.nanoTime() - snapped) + " to replace");
     }
 
     private void loadGrid(String path, int page) throws Exception {
@@ -279,9 +287,10 @@ final class Plugin {
                     HostCommonAPI.getInstance().saveCurrentNote(app, callback));
             request("generateNoteTemplatePng", render);
         }
-        gridText = Snapper.loadGrid(png);
+        String grid = Snapper.loadGrid(png);
+        hasGrid = grid != null;
         gridPage = key;
-        Log.i(TAG, "grid: " + gridText);
+        Log.i(TAG, "grid: " + grid);
     }
 
     private String currentPath() throws Exception {

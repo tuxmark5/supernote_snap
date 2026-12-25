@@ -70,7 +70,7 @@ def main [
         --v4-signing-enabled false --out ($bundle | path join app.npk) $aligned)
 
     cp android/bundle.js ($bundle | path join supernote_snap.bundle)
-    cp PluginConfig.json assets/icon.png $bundle
+    cp PluginConfig.json assets/icon.png assets/icon_on.png $bundle
 
     let plugin = $out | path join supernote_snap.snplg
     do { cd $bundle; ^zip -qr $plugin . }

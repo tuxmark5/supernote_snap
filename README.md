@@ -6,7 +6,10 @@ without React Native code.
 
 ## Use
 
-Tap *Line Snap* in the toolbar of a note to turn it on or off. While it is on, a stroke that is nearly
+Tap *Line Snap* to turn it on or off; its icon is inverted while it is on. It starts out under *Plugins*:
+to have it on the toolbar itself, add it there with *Customize Toolbar*.
+
+While it is on, a stroke that is nearly
 straight and nearly horizontal or vertical snaps once the pen is lifted; anything else stays as drawn.
 The page needs a template with a solid grid, like the 5 mm or 10 mm one.
 

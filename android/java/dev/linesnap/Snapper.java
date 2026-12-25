@@ -8,7 +8,7 @@ final class Snapper {
 
     private Snapper() {}
 
-    /** Takes the grid from a PNG of the template and returns a description of it. */
+    /** Takes the grid from a PNG of the template; returns its size, or null if there is none. */
     static native String loadGrid(String path);
 
     /** Takes a stroke as x, y, x, y…; returns the ends of the line in the same form, or null. */

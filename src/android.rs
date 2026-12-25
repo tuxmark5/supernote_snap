@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 
 use jni::{
     EnvUnowned,
-    errors::{Result, ThrowRuntimeExAndDefault},
+    errors::{Error, Result, ThrowRuntimeExAndDefault},
     objects::{JClass, JIntArray, JString},
 };
 
@@ -24,16 +24,19 @@ pub extern "system" fn Java_dev_linesnap_Snapper_loadGrid<'local>(
     path: JString<'local>,
 ) -> JString<'local> {
     env.with_env(|env| -> Result<_> {
-        let grid = Grid::from_png(path.try_to_string(env)?.as_ref());
+        let grid = Grid::from_png(path.try_to_string(env)?.as_ref())
+            .map_err(|error| Error::ParseFailed(format!("template: {error}")))?;
 
-        let text = match &grid {
-            Ok(Some(grid)) => format!("{} x {} lines", grid.columns.len(), grid.rows.len()),
-            Ok(None) => "no grid".to_owned(),
-            Err(error) => format!("unreadable template: {error}"),
-        };
+        let size = grid
+            .as_ref()
+            .map(|grid| format!("{} x {} lines", grid.columns.len(), grid.rows.len()));
 
-        *GRID.lock().unwrap_or_else(PoisonError::into_inner) = grid.ok().flatten();
-        env.new_string(text)
+        *GRID.lock().unwrap_or_else(PoisonError::into_inner) = grid;
+
+        match size {
+            Some(size) => env.new_string(size),
+            None => Ok(JString::default()),
+        }
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
