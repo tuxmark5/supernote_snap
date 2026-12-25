@@ -43,6 +43,8 @@ final class Plugin {
     private static final int STROKE = 0;
     private static final int GEOMETRY = 700;
     private static final int MIN_PEN_WIDTH = 100;
+    /** How long to wait for another stroke before saving, in milliseconds. */
+    private static final int SAVE_DELAY = 2000;
 
     private final ReactApplicationContext context;
     private final PluginAppAPI app;
@@ -50,6 +52,7 @@ final class Plugin {
     private final HandlerThread thread = new HandlerThread(TAG);
     private Handler handler;
 
+    private final Runnable save = () -> run(this::saveNote);
     private boolean enabled = false;
     /** The page that Rust has looked for a grid on, and whether there is one. */
     private String gridPage;
@@ -99,13 +102,15 @@ final class Plugin {
     }
 
     private void post(Task task) {
-        handler.post(() -> {
-            try {
-                task.run();
-            } catch (Throwable error) {
-                Log.e(TAG, "failed", error);
-            }
-        });
+        handler.post(() -> run(task));
+    }
+
+    private static void run(Task task) {
+        try {
+            task.run();
+        } catch (Throwable error) {
+            Log.e(TAG, "failed", error);
+        }
     }
 
     /**
@@ -266,6 +271,8 @@ final class Plugin {
         } finally {
             app.removeTrail(created.getUUID());
         }
+        handler.removeCallbacks(save);
+        handler.postDelayed(save, SAVE_DELAY);
 
         Log.i(TAG, "snapped to " + Arrays.toString(line) + ": " + about + ", "
                 + millis(System.nanoTime() - snapped) + " to replace");
@@ -283,14 +290,24 @@ final class Plugin {
             request("generateNoteTemplatePng", render);
         } catch (IllegalStateException error) {
             // The file does not have a new page until it is saved.
-            request("saveCurrentNote", callback ->
-                    HostCommonAPI.getInstance().saveCurrentNote(app, callback));
+            saveNote();
             request("generateNoteTemplatePng", render);
         }
         String grid = Snapper.loadGrid(png);
         hasGrid = grid != null;
         gridPage = key;
         Log.i(TAG, "grid: " + grid);
+    }
+
+    /**
+     * The note app keeps what plugins change in memory only. When the host dies it opens the note again,
+     * which brings back the strokes as they were drawn, unless the note was saved.
+     */
+    private void saveNote() throws Exception {
+        long begin = System.nanoTime();
+        request("saveCurrentNote", callback ->
+                HostCommonAPI.getInstance().saveCurrentNote(app, callback));
+        Log.i(TAG, "saved in " + millis(System.nanoTime() - begin));
     }
 
     private String currentPath() throws Exception {

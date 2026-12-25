@@ -28,7 +28,9 @@ and hands itself to the host. Requests go to `HostCommonAPI`, what the JS API ca
 - `modifyButton` does not make the note app redraw the button, registering it again does.
 - `removeTrail` empties the element, so read what is needed first.
 - `batchUpdatePageElements` takes 160-210 ms, everything else about 3 ms.
-- The host is killed and starts again when a plugin is reinstalled; that is not a crash.
+- The host is killed and starts again when a plugin is reinstalled; that is not a crash. The note app then
+  opens the note again from its file and loses unsaved changes by plugins, hence `saveNote`.
+- A change by a plugin clears the undo history of the note app (`clearUndoRedo` in its code).
 
 ## Icons
 
