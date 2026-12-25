@@ -25,7 +25,8 @@ and hands itself to the host. Requests go to `HostCommonAPI`, what the JS API ca
 - These classes are internal: check them after a firmware update. `sn-plugin-lib` on npm has the source
   of most.
 - `SDK_VERSION` decides on the units of coordinates: pixels of the page after 0.1.65.
-- `modifyButton` does not make the note app redraw the button, registering it again does.
+- `modifyButton` does not make the note app redraw the button. Registering it again with another icon path
+  does, but the toolbar then still reads the old path (`createMergedConfig`); see `showButton`.
 - `removeTrail` empties the element, so read what is needed first.
 - `batchUpdatePageElements` takes 160-210 ms, everything else about 3 ms.
 - The host is killed and starts again when a plugin is reinstalled; that is not a crash. The note app then
@@ -34,8 +35,8 @@ and hands itself to the host. Requests go to `HostCommonAPI`, what the JS API ca
 
 ## Icons
 
-`assets/*.png` are made from the SVGs next to them: `magick -background none -density 384 icon.svg
--resize 48x48 icon.png`. The toolbar shows them at their own size, 48 pixels.
+`assets/*.png` are made from the SVGs next to them: `magick -background none -density 384 icon_on.svg
+-resize 48x48 icon_on.png`. The toolbar shows them at their own size, 48 pixels.
 
 ## Checks
 

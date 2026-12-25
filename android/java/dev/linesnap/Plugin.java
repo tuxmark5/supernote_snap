@@ -24,6 +24,11 @@ import com.ratta.supernote.pluginlib.callback.RattaDialogListener;
 import com.ratta.supernote.pluginlib.callback.RequestHostCallback;
 import com.ratta.supernote.pluginlib.core.PluginAppAPI;
 import com.ratta.supernote.pluginlib.modules.PluginModule;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.UUID;
@@ -39,6 +44,7 @@ final class Plugin {
         "plugin.permission.FILE:READ", "plugin.permission.FILE:WRITE"
     };
     private static final int BUTTON = 100;
+    private static final String[] BUTTON_ICONS = {"icon.png", "icon_2.png"};
     private static final int SIDE_BUTTON = 1;
     private static final int STROKE = 0;
     private static final int GEOMETRY = 700;
@@ -114,14 +120,22 @@ final class Plugin {
     }
 
     /**
-     * Shows whether snapping is on. Registering the button again replaces it, wherever the user has put
-     * it; `modifyButton` would not make the note app draw it anew.
+     * Shows whether snapping is on. A new path makes the note app redraw its toolbar, but there it reads
+     * the path that it already had, so both files get the icon. `modifyButton` would not redraw at all.
      */
-    private void showButton() {
+    private void showButton() throws IOException {
+        Path folder = Paths.get(app.getPluginPath());
+        Path icon = folder.resolve(enabled ? "icon_on.png" : "icon_off.png");
+        for (String name : BUTTON_ICONS) {
+            Path copy = folder.resolve(name + ".new");
+            Files.copy(icon, copy, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(copy, folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        }
+
         WritableMap button = Arguments.createMap();
         button.putInt("id", BUTTON);
         button.putString("name", "Line Snap");
-        button.putString("icon", app.getPluginPath() + (enabled ? "/icon_on.png" : "/icon.png"));
+        button.putString("icon", folder.resolve(BUTTON_ICONS[enabled ? 1 : 0]).toString());
         button.putInt("showType", 0);
 
         WritableArray apps = Arguments.createArray();
@@ -159,7 +173,7 @@ final class Plugin {
         }
     }
 
-    private void onButton() {
+    private void onButton() throws IOException {
         String problem;
         try {
             problem = toggle();
