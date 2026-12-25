@@ -1,0 +1,7 @@
+fn_single_line = true
+single_line_let_else_max_width = 100
+empty_item_single_line = true
+imports_granularity = "Crate"
+group_imports = "Preserve"
+chain_width = 80
+struct_lit_width = 40

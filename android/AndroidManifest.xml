@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.linesnap">
+    <application android:label="Line Snap" android:hasCode="true" android:extractNativeLibs="true" />
+</manifest>

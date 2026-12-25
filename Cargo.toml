@@ -1,0 +1,15 @@
+[package]
+name = "supernote_snap"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.22"
+png = "0.18"
+
+[profile.release]
+strip = true
+lto = true
