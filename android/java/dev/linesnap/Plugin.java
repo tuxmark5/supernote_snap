@@ -114,8 +114,16 @@ final class Plugin {
             }
 
             @Override
-            public void onLine(int[] line, PenInfo pen) {
-                post(() -> addLine(line, pen));
+            public void onLine(int id, int[] line, PenInfo pen) {
+                post(() -> {
+                    boolean isAdded = false;
+                    try {
+                        addLine(line, pen);
+                        isAdded = true;
+                    } finally {
+                        Snapper.added(id, isAdded);
+                    }
+                });
             }
         });
         // Hands itself to the host.
@@ -204,10 +212,9 @@ final class Plugin {
                     if (action == MotionEvent.ACTION_DOWN) {
                         touch = new Point(x, y);
                     }
-                    long time = (long) motion.getDouble("eventTime");
-                    if (motion.getInt("toolType") == MotionEvent.TOOL_TYPE_STYLUS) {
-                        mainThread.post(() -> run(() -> tool.onPen(
-                                action, x, y, time, popover != null && popover.wasOpen())));
+                    if (action == MotionEvent.ACTION_DOWN
+                            && motion.getInt("toolType") == MotionEvent.TOOL_TYPE_STYLUS) {
+                        mainThread.post(tool::onPenDown);
                     }
                 } else if ("event_pen_up".equals(data.getString("type"))) {
                     ReadableArray elements = data.getArray("data");
@@ -245,10 +252,11 @@ final class Plugin {
 
                         @Override
                         public void onClose() {
-                            tool.updateWritable();
+                            tool.setBusy(false);
                         }
                     });
             long drawn = System.nanoTime();
+            tool.setBusy(true);
             popover.open();
             Log.i(TAG, "popover: " + millis(drawn - begin) + " to draw, "
                     + millis(System.nanoTime() - drawn) + " to open");

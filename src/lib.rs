@@ -6,6 +6,9 @@ mod android;
 mod canvas;
 mod grid;
 pub mod panel;
+pub mod preview;
+#[cfg(all(feature = "replay", target_os = "android"))]
+mod replay;
 mod snap;
 mod style;
 

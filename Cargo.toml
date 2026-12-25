@@ -1,13 +1,19 @@
 [package]
 name = "supernote_snap"
-version = "0.6.3"
+version = "0.7.8"
 edition = "2024"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Draws by itself to test on the tablet.
+replay = ["dep:libc"]
+
 [dependencies]
 jni = "0.22"
+libc = { version = "0.2", optional = true }
+supernote_ink = { path = "../supernote_ink" }
 
 [profile.release]
 strip = true

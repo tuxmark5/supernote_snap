@@ -8,6 +8,7 @@ const REACT = '0.79.2'
 
 def main [
     --install (-i), # install it on the tablet connected with adb
+    --replay, # can draw lines by itself, see src/replay.rs
     --push (-p), # only copy it to MyStyle on the tablet, to install by hand
 ] {
     cd $DIR
@@ -36,7 +37,8 @@ def main [
     }
 
     with-env { ANDROID_NDK_HOME: $ndk } {
-        ^cargo ndk --target arm64-v8a --platform $API build --release
+        (^cargo ndk --target arm64-v8a --platform $API build --release
+            ...(if $replay { [--features replay] } else { [] }))
     }
     cp target/aarch64-linux-android/release/libsupernote_snap.so $libs
 

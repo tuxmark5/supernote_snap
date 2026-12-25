@@ -1,0 +1,843 @@
+//! Follows the pen and shows the line that a stroke would become in the ink layer of the display.
+
+use std::{
+    io::Result,
+    mem::take,
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use supernote_ink::{HEIGHT, Layer, Pen, Rect, Refresher, Sample, WIDTH, now};
+
+use crate::{Grid, Point, Style, bars, snap};
+
+/**************************************************************************************************/
+
+/// The width of the toolbar at a side of the screen, in pixels.
+const TOOLBAR: f64 = 100.0;
+
+/// How long the page has to have a line for it to stay. Before, the ink gets there for up to 230 ms and goes
+/// again, as the display merges the two when the note app empties the ink.
+const SETTLE_TIME: Duration = Duration::from_millis(350);
+
+/// How long to wait for that after a line was added. Gray ones are not recognized on the page.
+const ARRIVAL_TIME: Duration = Duration::from_millis(2500);
+
+/// How long to wait for a line to be added, in case nobody tells.
+const ADD_TIME: Duration = Duration::from_secs(20);
+
+/// How often to look whether the ink was emptied. A line that was missing for 34 ms was turned white and black
+/// again by the panel, which left it gray; 14 ms did no harm.
+const REPAIR_INTERVAL: Duration = Duration::from_millis(2);
+
+/// How often to look for lines on the page.
+const SETTLE_INTERVAL: Duration = Duration::from_millis(10);
+
+/// How long the panel takes to darken pixels. When the ink is emptied before, it stops: they stay gray, or
+/// white if it had not begun, though its memory has them as black.
+const DARKEN_TIME: Duration = Duration::from_millis(300);
+
+/// How long to wait for the panel to take pixels for white.
+const BLANK_TIME: Duration = Duration::from_millis(40);
+
+/// How many pixels of a line to look at.
+const PROBES: usize = 16;
+
+/// In place of a pixel of the page that is not covered.
+const NOT_COVERED: u8 = u8::MAX;
+
+/// How often to report a pen that stays above the screen.
+const NEAR_INTERVAL: Duration = Duration::from_millis(200);
+
+/// How often to look at the settings while the pen is away.
+const TIMEOUT: Duration = Duration::from_millis(50);
+
+/**************************************************************************************************/
+
+static CONTROL: Mutex<Control> = Mutex::new(Control { session: 0, settings: None });
+static CHANGED: Condvar = Condvar::new();
+
+/// Lines by their numbers, and whether they were added or given up.
+static ADDED: Mutex<Vec<(i32, bool)>> = Mutex::new(Vec::new());
+
+static FOLLOWER: Mutex<Option<Follower>> = Mutex::new(None);
+
+/**************************************************************************************************/
+
+/// Pixels of the panel, sorted.
+type Pixels = Vec<(i32, i32)>;
+
+/**************************************************************************************************/
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    Line(Finished),
+
+    /// The pen is about to touch the screen, so the note app has to be kept from writing: it allows that
+    /// again by itself, such as after a change of pens or pages.
+    Near,
+}
+
+/**************************************************************************************************/
+
+/// A line of the page that is finished.
+#[derive(Clone, Debug)]
+pub struct Finished {
+    /// For `added`.
+    pub id: i32,
+
+    pub line: [Point; 2],
+
+    /// From when the pen reported something until the change was in the ink layer.
+    pub delays: Vec<Duration>,
+}
+
+/**************************************************************************************************/
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Options {
+    pub divisions: u32,
+    pub style: Style,
+
+    /// In the units of the note.
+    pub thickness: f64,
+
+    /// By how many quarters the display is turned.
+    pub rotation: u32,
+
+    pub is_toolbar_right: bool,
+
+    /// Something else is open that takes the pen.
+    pub is_busy: bool,
+}
+
+/**************************************************************************************************/
+
+struct Control {
+    /// Goes up with each start of the plugin, which may happen within one process.
+    session: i32,
+
+    /// `None` while the pen is free to write.
+    settings: Option<Options>,
+}
+
+/**************************************************************************************************/
+
+/// Has the devices open, so it only exists while lines are drawn.
+struct Follower {
+    layer: Arc<Layer>,
+    refresher: Refresher,
+    pen: Pen,
+    #[cfg(all(feature = "replay", target_os = "android"))]
+    replay: crate::replay::Replay,
+    stroke: Option<Stroke>,
+
+    /// When the pen was last reported to be near.
+    near: Duration,
+
+    /// Lines that the note app may not show yet.
+    settling: Vec<Settling>,
+
+    /// How many lines there were.
+    count: i32,
+
+    /// When the page was last searched for them.
+    searched: Duration,
+
+    /// What the ink has of the stroke.
+    drawn: Pixels,
+
+    /// What the panel may still be darkening, and since when.
+    fresh: Vec<(Duration, Pixels)>,
+
+    /// Pixels to darken again once the panel takes them for white, and since when.
+    blank: Option<(Duration, Pixels)>,
+
+    /// What the page had where it is covered, for each pixel of the panel.
+    covered: Vec<u8>,
+}
+
+/**************************************************************************************************/
+
+impl Follower {
+    fn open() -> Result<Self> {
+        let layer = Arc::new(Layer::open()?);
+
+        Ok(Self {
+            refresher: Refresher::new(layer.clone()),
+            layer,
+            pen: Pen::open()?,
+            #[cfg(all(feature = "replay", target_os = "android"))]
+            replay: crate::replay::Replay::new(),
+            stroke: None,
+            near: Duration::ZERO,
+            settling: Vec::new(),
+            count: 0,
+            searched: Duration::ZERO,
+            drawn: Pixels::new(),
+            fresh: Vec::new(),
+            blank: None,
+            covered: vec![NOT_COVERED; (WIDTH * HEIGHT) as usize],
+        })
+    }
+
+    /// Waits a moment for the pen.
+    fn step(&mut self, options: Options) -> Result<Option<Event>> {
+        let mut samples = Vec::new();
+        let timeout = if self.drawn.is_empty() && self.settling.is_empty() {
+            TIMEOUT
+        } else {
+            REPAIR_INTERVAL
+        };
+
+        #[cfg(all(feature = "replay", target_os = "android"))]
+        let is_replaying = self.replay.read(&mut samples);
+        #[cfg(not(all(feature = "replay", target_os = "android")))]
+        let is_replaying = false;
+
+        if !is_replaying {
+            self.pen.read(timeout, &mut samples)?;
+        }
+
+        let mut finished = None;
+
+        for sample in &samples {
+            if sample.is_touching {
+                let stroke = self.stroke.get_or_insert_with(|| Stroke::new(sample, options));
+                stroke.end = to_screen(sample.x, sample.y, stroke.rotation);
+            } else if let Some(stroke) = self.stroke.take() {
+                finished = self.finish(stroke, options);
+            }
+        }
+
+        self.settle();
+        self.repair();
+        let is_changed = self.stroke.as_mut().is_some_and(|stroke| stroke.update(options));
+
+        if is_changed && let Some(stroke) = &self.stroke {
+            self.show(stroke.pixels.clone());
+        }
+
+        if let (true, Some(stroke), Some(sample)) = (is_changed, &mut self.stroke, samples.last()) {
+            stroke.delays.push(now().saturating_sub(sample.time));
+        }
+
+        if let Some(finished) = finished {
+            return Ok(Some(Event::Line(finished)));
+        }
+
+        let is_above = samples.last().is_some_and(|sample| !sample.is_touching);
+        let is_near = is_above && now().saturating_sub(self.near) >= NEAR_INTERVAL;
+
+        if is_near {
+            self.near = now();
+        }
+
+        Ok(is_near.then_some(Event::Near))
+    }
+
+    fn finish(&mut self, mut stroke: Stroke, options: Options) -> Option<Finished> {
+        stroke.update(options);
+        self.show(stroke.pixels);
+        let line = stroke.line?;
+        self.count = self.count.wrapping_add(1);
+        self.settling.push(Settling::new(self.count, take(&mut self.drawn)));
+
+        Some(Finished {
+            id: self.count,
+            line,
+            delays: stroke.delays,
+        })
+    }
+
+    /// Lets go of lines that the page has by now, or that nobody adds.
+    fn settle(&mut self) {
+        let time = now();
+
+        for (id, is_added) in take(&mut *added_lines()) {
+            if let Some(line) = self.settling.iter_mut().find(|line| line.id == id) {
+                line.is_added = is_added;
+                line.until = if is_added { time + ARRIVAL_TIME } else { time };
+            }
+        }
+
+        if time.saturating_sub(self.searched) >= SETTLE_INTERVAL {
+            self.searched = time;
+            let is_dark = |x, y| self.layer.is_page_dark(x, y) && !self.layer.is_covered(x, y);
+
+            for line in &mut self.settling {
+                let is_found = line.is_added && line.is_found(is_dark);
+                line.found = is_found.then(|| line.found.unwrap_or(time));
+            }
+        }
+
+        while let Some(at) = self.settling.iter().position(|line| line.is_over(time)) {
+            let line = self.settling.remove(at);
+
+            if line.is_settled(time) {
+                // What is there now is the line itself.
+                line.pixels.iter().for_each(|&(x, y)| self.covered[index(x, y)] = NOT_COVERED);
+            }
+
+            // The panel has what is dark on the page already.
+            let (_, mut erased) = self.erase(&line.pixels);
+
+            erased.retain(|&(x, y)| {
+                let is_dark = self.layer.is_page_dark(x, y);
+
+                if is_dark {
+                    self.layer.empty(x, y);
+                }
+
+                !is_dark
+            });
+
+            self.refresh((erased.iter().copied().fold(None, join), erased));
+        }
+    }
+
+    /// The pixels of all lines and of the stroke.
+    fn lines(&self) -> impl Iterator<Item = &Pixels> {
+        self.settling.iter().map(|line| &line.pixels).chain([&self.drawn])
+    }
+
+    /// The note app empties the whole layer after it adds a line. Others may still be on their way then, or
+    /// being drawn. This has to be fast, see `REPAIR_INTERVAL`.
+    fn repair(&mut self) {
+        let layer = self.layer.clone();
+        let is_missing = |x, y| !layer.is_black(x, y) && !layer.is_blank(x, y);
+        let is_wiped = self.lines().any(|line| probes(line).any(|(x, y)| is_missing(x, y)));
+        // The page may also have been drawn anew without them.
+        let is_page_new = self
+            .lines()
+            .any(|line| probes(line).any(|(x, y)| !self.layer.is_page_dark(x, y)));
+
+        if !is_wiped && !is_page_new {
+            return self.darken();
+        }
+
+        let mut area = None;
+        // Not `lines`, which borrows all of it.
+        let lines = self.settling.iter().map(|line| &line.pixels).chain([&self.drawn]);
+
+        for &(x, y) in lines.flatten() {
+            if is_missing(x, y) {
+                self.layer.fill(x, y);
+            }
+
+            cover(&self.layer, &mut self.covered, x, y);
+
+            // Usually the panel still has them. Large areas would only keep it from showing new pixels.
+            if !self.layer.is_shown(x, y) {
+                area = join(area, (x, y));
+            }
+        }
+
+        self.refresh((area, Pixels::new()));
+
+        if is_wiped {
+            self.blank();
+        }
+    }
+
+    /// Begins to darken anew what the panel was darkening when the ink was emptied.
+    fn blank(&mut self) {
+        let time = now();
+        let fresh = take(&mut self.fresh).into_iter();
+        let fresh = fresh.filter(|(since, _)| time - *since < DARKEN_TIME);
+        let blank = self.blank.take().into_iter();
+        let mut pixels: Pixels = fresh.chain(blank).flat_map(|(_, pixels)| pixels).collect();
+        pixels.sort_unstable();
+        pixels.dedup();
+
+        // Some may be erased since.
+        pixels.retain(|pixel| {
+            let mut lines = self.lines();
+            lines.any(|line| line.binary_search(pixel).is_ok())
+        });
+
+        for &(x, y) in &pixels {
+            self.layer.blank(x, y);
+        }
+
+        if !pixels.is_empty() {
+            self.refresh((pixels.iter().copied().fold(None, join), Pixels::new()));
+            self.blank = Some((time, pixels));
+        }
+    }
+
+    /// Goes on with `blank`.
+    fn darken(&mut self) {
+        let is_ready = |(since, pixels): &mut (Duration, Pixels)| {
+            now() - *since > BLANK_TIME || !probes(pixels).any(|(x, y)| self.layer.is_shown(x, y))
+        };
+
+        let Some((_, mut pixels)) = self.blank.take_if(is_ready) else { return };
+        pixels.retain(|&(x, y)| self.layer.is_blank(x, y));
+
+        for &(x, y) in &pixels {
+            self.layer.fill(x, y);
+        }
+
+        self.refresh((pixels.iter().copied().fold(None, join), Pixels::new()));
+        self.fresh.push((now(), pixels));
+    }
+
+    /// Changes the stroke. Only touches pixels that differ, as the display takes longer for larger areas.
+    fn show(&mut self, wanted: Pixels) {
+        let before = std::mem::replace(&mut self.drawn, wanted);
+        let (mut area, erased) = self.erase(&before);
+
+        let mut added = self.drawn.clone();
+        added.retain(|pixel| before.binary_search(pixel).is_err());
+
+        for &(x, y) in &added {
+            self.layer.fill(x, y);
+            cover(&self.layer, &mut self.covered, x, y);
+            area = join(area, (x, y));
+        }
+
+        let time = now();
+        self.fresh.retain(|(since, _)| time - *since < DARKEN_TIME);
+        self.fresh.push((time, added));
+
+        self.refresh((area, erased));
+    }
+
+    /// Erases what neither the stroke nor any line has. Returns what to refresh.
+    fn erase(&mut self, pixels: &[(i32, i32)]) -> (Option<Rect>, Pixels) {
+        let lines = || self.lines();
+        let is_free = |pixel: &&(i32, i32)| lines().all(|line| line.binary_search(pixel).is_err());
+        let erased: Pixels = pixels.iter().filter(is_free).copied().collect();
+
+        for &(x, y) in &erased {
+            let old = std::mem::replace(&mut self.covered[index(x, y)], NOT_COVERED);
+
+            // Before erasing, which looks at the page.
+            if old != NOT_COVERED {
+                self.layer.uncover(x, y, old);
+            }
+
+            self.layer.erase(x, y);
+        }
+
+        (erased.iter().copied().fold(None, join), erased)
+    }
+
+    fn refresh(&self, (area, erased): (Option<Rect>, Pixels)) {
+        if let Some(area) = area {
+            self.refresher.push(area, erased);
+        }
+    }
+}
+
+impl Drop for Follower {
+    fn drop(&mut self) {
+        for line in take(&mut self.settling) {
+            let area = self.erase(&line.pixels);
+            self.refresh(area);
+        }
+
+        self.show(Pixels::new());
+    }
+}
+
+/**************************************************************************************************/
+
+/// A line that is finished, but may not be on the page yet.
+struct Settling {
+    id: i32,
+    pixels: Pixels,
+    until: Duration,
+    is_added: bool,
+
+    /// Since when the page has it.
+    found: Option<Duration>,
+}
+
+/**************************************************************************************************/
+
+impl Settling {
+    fn new(id: i32, pixels: Pixels) -> Self {
+        Self {
+            id,
+            pixels,
+            until: now() + ADD_TIME,
+            is_added: false,
+            found: None,
+        }
+    }
+
+    fn is_settled(&self, time: Duration) -> bool {
+        self.found.is_some_and(|found| time - found >= SETTLE_TIME)
+    }
+
+    fn is_over(&self, time: Duration) -> bool { self.is_settled(time) || self.until <= time }
+
+    /// The grid alone may cover some of it, and the edges may differ a little.
+    fn is_found(&self, is_dark: impl Fn(i32, i32) -> bool) -> bool {
+        let marks = self.pixels.iter().copied().filter(|&(x, y)| Layer::is_mark(x, y));
+        let (dark, light): (Vec<_>, Vec<_>) = marks.partition(|&(x, y)| is_dark(x, y));
+        dark.len() > 2 * light.len()
+    }
+}
+
+/**************************************************************************************************/
+
+struct Stroke {
+    rotation: u32,
+
+    /// Whether it began where lines may be drawn.
+    is_allowed: bool,
+
+    /// On the screen.
+    start: Point,
+    end: Point,
+
+    line: Option<[Point; 2]>,
+
+    /// What `pixels` were made for.
+    shape: Option<([Point; 2], Options)>,
+
+    pixels: Pixels,
+    delays: Vec<Duration>,
+}
+
+/**************************************************************************************************/
+
+impl Stroke {
+    fn new(sample: &Sample, options: Options) -> Self {
+        let start = to_screen(sample.x, sample.y, options.rotation);
+        let (width, _) = screen(options.rotation);
+
+        let is_on_toolbar = if options.is_toolbar_right {
+            start.x > f64::from(width) - TOOLBAR
+        } else {
+            start.x < TOOLBAR
+        };
+
+        Self {
+            rotation: options.rotation,
+            is_allowed: !is_on_toolbar && !options.is_busy && !sample.is_eraser,
+            start,
+            end: start,
+            line: None,
+            shape: None,
+            pixels: Pixels::new(),
+            delays: Vec::new(),
+        }
+    }
+
+    /// Snaps it again. Returns whether it looks different.
+    fn update(&mut self, options: Options) -> bool {
+        let (width, height) = screen(self.rotation);
+        let grid = Grid::new(width, height, options.divisions).filter(|_| self.is_allowed);
+        self.line = grid.and_then(|grid| snap(self.start, self.end, &grid));
+        let shape = self.line.map(|line| (line, options));
+
+        if shape == self.shape {
+            return false;
+        }
+
+        self.pixels = self.line.map_or_else(Pixels::new, |line| {
+            let pixels = pixels(line, options.style, options.thickness);
+            let mut pixels: Pixels = pixels.map(|(x, y)| to_panel(x, y, self.rotation)).collect();
+            pixels.retain(|(x, y)| (0..WIDTH).contains(x) && (0..HEIGHT).contains(y));
+            pixels.sort_unstable();
+            pixels.dedup();
+            pixels
+        });
+
+        self.shape = shape;
+        true
+    }
+}
+
+/**************************************************************************************************/
+
+/// Starts anew; whatever an earlier session still waits for ends.
+pub fn start() -> i32 {
+    let mut control = control();
+    control.session += 1;
+    control.settings = None;
+    CHANGED.notify_all();
+    control.session
+}
+
+pub fn stop(session: i32) {
+    let mut control = control();
+
+    if control.session == session {
+        control.session += 1;
+        control.settings = None;
+        CHANGED.notify_all();
+    }
+}
+
+/// Lets the pen draw lines, or not with `None`.
+pub fn set(session: i32, settings: Option<Options>) {
+    let mut control = control();
+
+    if control.session == session {
+        control.settings = settings;
+        CHANGED.notify_all();
+    }
+}
+
+/// Tells that the note app has a line now, or that it will not get it.
+pub fn added(id: i32, is_added: bool) { added_lines().push((id, is_added)); }
+
+/// Follows the pen until something happens. `None` once the session is over.
+pub fn next_event(session: i32) -> Result<Option<Event>> {
+    let mut follower = FOLLOWER.lock().unwrap_or_else(PoisonError::into_inner);
+
+    loop {
+        let control = control();
+
+        if control.session != session {
+            *follower = None;
+            return Ok(None);
+        }
+
+        let Some(options) = control.settings else {
+            // Closes the devices, without keeping others from changing the settings.
+            if follower.is_some() {
+                drop(control);
+                *follower = None;
+                continue;
+            }
+
+            drop(CHANGED.wait(control).unwrap_or_else(PoisonError::into_inner));
+            continue;
+        };
+
+        drop(control);
+
+        if follower.is_none() {
+            *follower = Some(Follower::open()?);
+        }
+
+        let Some(open) = follower.as_mut() else { continue };
+
+        match open.step(options) {
+            Ok(None) => {}
+            Ok(event) => return Ok(event),
+
+            Err(error) => {
+                *follower = None;
+                return Err(error);
+            }
+        }
+    }
+}
+
+/**************************************************************************************************/
+
+fn control() -> MutexGuard<'static, Control> {
+    CONTROL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Some of the pixels, spread over all of them.
+fn probes(pixels: &Pixels) -> impl Iterator<Item = (i32, i32)> {
+    pixels.iter().copied().step_by((pixels.len() / PROBES).max(1))
+}
+
+fn index(x: i32, y: i32) -> usize { (y * WIDTH + x) as usize }
+
+fn join(area: Option<Rect>, (x, y): (i32, i32)) -> Option<Rect> {
+    let pixel = Rect::new(x, y, x, y);
+    area.zip(pixel).map(|(area, pixel)| area.join(pixel)).or(area).or(pixel)
+}
+
+/// Darkens the page as well, in case the ink is emptied.
+fn cover(layer: &Layer, covered: &mut [u8], x: i32, y: i32) {
+    if let Some(old) = layer.cover(x, y) {
+        covered[index(x, y)] = old;
+    }
+}
+
+fn added_lines() -> MutexGuard<'static, Vec<(i32, bool)>> {
+    ADDED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The pixels of a line, as the note app draws it.
+fn pixels(
+    line: [Point; 2],
+    style: Style,
+    thickness: f64,
+) -> impl Iterator<Item = (i32, i32)> + use<> {
+    let bars = bars(line, style, thickness);
+    let radius = (thickness / 100.0).max(1.0) / 2.0;
+    let [a, b] = line;
+
+    let solid = [
+        a.x.min(b.x) - radius,
+        a.y.min(b.y) - radius,
+        a.x.max(b.x) + radius,
+        a.y.max(b.y) + radius,
+    ];
+
+    let is_solid = bars.is_empty();
+    let areas = if is_solid { vec![solid] } else { bars };
+
+    areas
+        .into_iter()
+        .flat_map(|[left, top, right, bottom]| {
+            let columns = left.floor() as i32..right.ceil() as i32;
+            let rows = top.floor() as i32..bottom.ceil() as i32;
+            rows.flat_map(move |y| columns.clone().map(move |x| (x, y)))
+        })
+        .filter(move |&(x, y)| {
+            // The ends are round.
+            let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let dx = x - x.clamp(a.x.min(b.x), a.x.max(b.x));
+            let dy = y - y.clamp(a.y.min(b.y), a.y.max(b.y));
+            !is_solid || dx.hypot(dy) <= radius
+        })
+}
+
+/// The width and height of the display as turned.
+fn screen(rotation: u32) -> (u32, u32) {
+    let (long, short) = (WIDTH as u32, HEIGHT as u32);
+    if rotation.is_multiple_of(2) {
+        (short, long)
+    } else {
+        (long, short)
+    }
+}
+
+/// The panel is built in as if turned by a quarter.
+fn to_panel(x: i32, y: i32, rotation: u32) -> (i32, i32) {
+    match rotation % 4 {
+        0 => (y, HEIGHT - 1 - x),
+        1 => (x, y),
+        2 => (WIDTH - 1 - y, x),
+        _ => (WIDTH - 1 - x, HEIGHT - 1 - y),
+    }
+}
+
+fn to_screen(x: i32, y: i32, rotation: u32) -> Point {
+    let (x, y) = match rotation % 4 {
+        0 => (HEIGHT - 1 - y, x),
+        1 => (x, y),
+        2 => (y, WIDTH - 1 - x),
+        _ => (WIDTH - 1 - x, HEIGHT - 1 - y),
+    };
+
+    Point { x: x.into(), y: y.into() }
+}
+
+/**************************************************************************************************/
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    const OPTIONS: Options = Options {
+        divisions: 1,
+        style: Style::Solid,
+        thickness: 400.0,
+        rotation: 3,
+        is_toolbar_right: false,
+        is_busy: false,
+    };
+
+    /// A stroke between two places of the screen.
+    fn stroke(from: (i32, i32), to: (i32, i32), options: Options) -> Stroke {
+        let (x, y) = to_panel(from.0, from.1, options.rotation);
+        let sample = Sample {
+            x,
+            y,
+            is_touching: true,
+            ..Sample::default()
+        };
+        let mut stroke = Stroke::new(&sample, options);
+        stroke.end = Point { x: to.0.into(), y: to.1.into() };
+        stroke.update(options);
+        stroke
+    }
+
+    #[test]
+    fn turns_there_and_back() {
+        for rotation in 0..4 {
+            let (width, height) = screen(rotation);
+
+            for (x, y) in [(0, 0), (width as i32 - 1, 7), (300, height as i32 - 1)] {
+                let (across, down) = to_panel(x, y, rotation);
+                assert!((0..WIDTH).contains(&across) && (0..HEIGHT).contains(&down));
+                let back = to_screen(across, down, rotation);
+                assert_eq!((back.x as i32, back.y as i32), (x, y));
+            }
+        }
+    }
+
+    #[test]
+    fn turns_like_touches() {
+        // `panel::turn` takes positions of the upright screen, which are those of rotation 0.
+        for rotation in 0..4 {
+            let upright = to_screen(700, 300, 0);
+            let (width, height) = screen(rotation);
+            let size = (f64::from(width), f64::from(height));
+            let (x, y) = crate::panel::turn(upright.x, upright.y, rotation, size.0, size.1);
+            let screen = to_screen(700, 300, rotation);
+            assert!((screen.x - x).abs() <= 1.0 && (screen.y - y).abs() <= 1.0);
+        }
+    }
+
+    #[test]
+    fn solid_lines_are_as_thick_as_the_pen() {
+        let line = [Point { x: 109.0, y: 112.0 }, Point { x: 168.0, y: 112.0 }];
+        let pixels: Pixels = pixels(line, Style::Solid, 400.0).collect();
+        let rows: HashSet<_> = pixels.iter().map(|p| p.1).collect();
+        assert_eq!(rows, HashSet::from([110, 111, 112, 113]));
+        assert!(pixels.contains(&(107, 111)) && !pixels.contains(&(107, 110)));
+        assert_eq!(pixels.iter().map(|p| p.0).max(), Some(169));
+    }
+
+    #[test]
+    fn dashes_have_gaps() {
+        let line = [Point { x: 109.0, y: 112.0 }, Point { x: 109.0, y: 230.0 }];
+        let pixels: Pixels = pixels(line, Style::Dashed, 400.0).collect();
+        let rows: HashSet<_> = pixels.iter().map(|p| p.1).collect();
+        assert!(rows.contains(&112) && rows.contains(&229) && rows.len() < 100);
+    }
+
+    #[test]
+    fn finds_lines_on_the_page_but_not_the_grid() {
+        let line = Settling::new(1, stroke((230, 300), (700, 310), OPTIONS).pixels);
+        assert!(line.is_found(|x, y| line.pixels.contains(&(x, y))));
+        assert!(!line.is_found(|_, _| false));
+        // The grid is a pixel wide, this line 4.
+        let row = line.pixels.iter().map(|p| p.1).min().unwrap() + 1;
+        assert!(!line.is_found(|_, y| y == row));
+    }
+
+    #[test]
+    fn only_changes_with_the_line() {
+        let mut stroke = stroke((230, 300), (700, 310), OPTIONS);
+        let line = stroke.line.unwrap();
+        assert_eq!((line[0].x, line[1].x), (227.0, 699.0));
+        stroke.end.x += 5.0;
+        assert!(!stroke.update(OPTIONS));
+        stroke.end.x += 40.0;
+        assert!(stroke.update(OPTIONS));
+        assert!(stroke.update(Options { thickness: 800.0, ..OPTIONS }));
+        stroke.end.y += 400.0;
+        assert!(stroke.update(OPTIONS));
+        assert!(stroke.line.is_none() && stroke.pixels.is_empty());
+    }
+
+    #[test]
+    fn leaves_the_toolbar_and_popover_alone() {
+        let right = Options { is_toolbar_right: true, ..OPTIONS };
+        let busy = Options { is_busy: true, ..OPTIONS };
+        assert!(stroke((60, 300), (700, 300), OPTIONS).line.is_none());
+        assert!(stroke((60, 300), (700, 300), right).line.is_some());
+        assert!(stroke((1800, 300), (700, 300), right).line.is_none());
+        assert!(stroke((230, 300), (700, 300), busy).line.is_none());
+    }
+}
+
+/**************************************************************************************************/

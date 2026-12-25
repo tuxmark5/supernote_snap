@@ -1,38 +1,104 @@
 //! The native methods of `Snapper`. Settings are divisions of the grid and a number for the style.
 
+use std::time::Duration;
+
 use jni::{
     Env, EnvUnowned,
     errors::{Result, ThrowRuntimeExAndDefault},
     objects::{JClass, JIntArray},
-    sys::{jfloat, jint},
+    sys::{jboolean, jfloat, jint},
 };
 
 use crate::{
-    Grid, Point, Settings, Style, bars, draw,
+    Point, Settings, Style, draw,
     panel::{self, Pointer},
-    snap,
+    preview::{self, Event, Finished, Options},
 };
 
 /**************************************************************************************************/
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_linesnap_Snapper_snap<'local>(
+pub extern "system" fn Java_dev_linesnap_Snapper_start<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) -> jint {
+    preview::start()
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_stop<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jint,
+) {
+    preview::stop(session);
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session: jint,
+    divisions: jint,
+    style: jint,
+    thickness: jint,
+    rotation: jint,
+    is_toolbar_right: jboolean,
+    is_busy: jboolean,
+) {
+    let options = (divisions > 0).then(|| Options {
+        divisions: divisions as u32,
+        style: to_style(style),
+        thickness: thickness.into(),
+        rotation: rotation.max(0) as u32,
+        is_toolbar_right,
+        is_busy,
+    });
+
+    preview::set(session, options);
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_added<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jint,
+    is_added: jboolean,
+) {
+    preview::added(id, is_added);
+}
+
+/**************************************************************************************************/
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_nextEvent<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
-    stroke: JIntArray<'local>,
-    width: jint,
-    height: jint,
-    divisions: jint,
+    session: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| -> Result<_> {
-        let stroke = to_points(env, &stroke)?;
+        // The exception is all that Java gets to see.
+        let event = preview::next_event(session).unwrap_or_else(|error| panic!("{error}"));
 
-        let line = match stroke[..] {
-            [a, b] => to_grid(width, height, divisions).and_then(|grid| snap(a, b, &grid)),
-            _ => None,
+        let Finished { id, line, mut delays } = match event {
+            Some(Event::Line(finished)) => finished,
+            Some(Event::Near) => return ints(env, &[]),
+            None => return Ok(JIntArray::default()),
         };
 
-        line.map_or_else(|| Ok(JIntArray::default()), |line| points(env, &line))
+        delays.sort();
+        let micros = |at: Option<&Duration>| at.map_or(0, |delay| delay.as_micros() as jint);
+        let ends = line.iter().flat_map(|p| [p.x, p.y]).map(|at| at.round() as jint);
+        let (median, most) = (micros(delays.get(delays.len() / 2)), micros(delays.last()));
+        let values: Vec<_> = ends.chain([median, most, delays.len() as jint, id]).collect();
+
+        ints(env, &values)
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
@@ -66,48 +132,6 @@ pub extern "system" fn Java_dev_linesnap_Snapper_panelWidth<'local>(
     _class: JClass<'local>,
 ) -> jint {
     panel::WIDTH as jint
-}
-
-/**************************************************************************************************/
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_linesnap_Snapper_bars<'local>(
-    mut env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-    line: JIntArray<'local>,
-    style: jint,
-    thickness: jint,
-) -> JIntArray<'local> {
-    env.with_env(|env| -> Result<_> {
-        let line = to_points(env, &line)?;
-        let bars = match line[..] {
-            [a, b] => bars([a, b], to_style(style), thickness.into()),
-            _ => Vec::new(),
-        };
-        let values: Vec<_> = bars.as_flattened().iter().map(|at| at.round() as jint).collect();
-        ints(env, &values)
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
-}
-
-/**************************************************************************************************/
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_linesnap_Snapper_turn<'local>(
-    mut env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-    x: jint,
-    y: jint,
-    quarters: jint,
-    width: jint,
-    height: jint,
-) -> JIntArray<'local> {
-    env.with_env(|env| {
-        let [x, y, width, height] = [x, y, width, height].map(f64::from);
-        let (x, y) = panel::turn(x, y, quarters.max(0) as u32, width, height);
-        ints(env, &[x, y].map(|at| at.round() as jint))
-    })
-    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /**************************************************************************************************/
@@ -243,27 +267,6 @@ fn ints<'local>(env: &mut Env<'local>, values: &[jint]) -> Result<JIntArray<'loc
     let array = env.new_int_array(values.len())?;
     array.set_region(env, 0, values)?;
     Ok(array)
-}
-
-/**************************************************************************************************/
-
-fn to_points(env: &Env, values: &JIntArray) -> Result<Vec<Point>> {
-    let mut buffer = vec![0; values.len(env)?];
-    values.get_region(env, 0, &mut buffer)?;
-
-    Ok(buffer
-        .as_chunks()
-        .0
-        .iter()
-        .map(|&[x, y]| Point { x: x.into(), y: y.into() })
-        .collect())
-}
-
-/**************************************************************************************************/
-
-fn to_grid(width: jint, height: jint, divisions: jint) -> Option<Grid> {
-    let [width, height, divisions] = [width, height, divisions].map(|n| n.max(0) as u32);
-    Grid::new(width, height, divisions)
 }
 
 /**************************************************************************************************/

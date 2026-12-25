@@ -14,20 +14,31 @@ final class Snapper {
 
     private Snapper() {}
 
+    /** Begins a session of drawing lines, for the other calls; an earlier one ends. */
+    static native int start();
+
+    static native void stop(int session);
+
     /**
-     * Takes where a stroke starts and ends as x, y, x, y and the size of the page. Returns the ends of the
-     * line in the same form, or null.
+     * Lets the pen draw lines, or not with 0 divisions. Takes the thickness in the units of notes and the
+     * rotation of the display. Busy means that the pen is needed for something else.
      */
-    static native int[] snap(int[] stroke, int width, int height, int divisions);
+    static native void set(int session, int divisions, int style, int thickness, int rotation,
+            boolean isToolbarRight, boolean isBusy);
+
+    /**
+     * Waits until the pen has drawn a line, showing it meanwhile. Returns its ends as x, y, x, y, then how
+     * long changes took to show, in microseconds: the median, the most, how many there were, and a number for `added`. Or nothing at
+     * all when the pen comes close, for the note app to be kept from writing. Null once the session is over;
+     * throws if the pen or the display are not available.
+     */
+    static native int[] nextEvent(int session);
+
+    /** Has to follow each line, so that its preview can go. False if the note does not get it. */
+    static native void added(int id, boolean isAdded);
 
     /** The path of a single thin stroke that draws such a line in a style other than solid. */
     static native int[] draw(int[] line, int style, int thickness);
-
-    /** The left, top, right and bottom of each bar of such a line; none if it is solid. */
-    static native int[] bars(int[] line, int style, int thickness);
-
-    /** Where a touch of the upright screen is on the screen as rotated, given its size as rotated. */
-    static native int[] turn(int x, int y, int rotation, int screenWidth, int screenHeight);
 
     static native int panelWidth();
 

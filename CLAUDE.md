@@ -6,9 +6,10 @@ JS and as much as sensible in Rust.
 ## Layout
 
 - `src/`: the Rust part. `grid.rs` has the positions of the 5 mm template, `snap.rs` decides what a
-  stroke becomes, `style.rs` makes the strokes of the other styles, `panel.rs` draws the popover and the
+  stroke becomes, `style.rs` makes the strokes of the other styles, `preview.rs` follows the pen and shows the line,
+  `replay.rs` draws by itself in test builds, `panel.rs` draws the popover and the
   icon (with `canvas.rs`) and decides what a tap does, `android.rs` has the native methods of `Snapper.java`.
-- `android/java/`: `Plugin.java` talks to the plugin host, `LineTool.java` takes the pen while snapping is on,
+- `android/java/`: `Plugin.java` talks to the plugin host, `LineTool.java` runs `preview.rs` while snapping is on,
   `Popover.java` is the window for the panel, `SnapModule.java` starts and stops it.
 - `android/stubs/`: signatures of the host's classes, only to compile against.
 - `android/installer/`: an app that `build.nu --install` puts on the tablet for a moment. It asks
@@ -36,19 +37,34 @@ and hands itself to the host. Requests go to `HostCommonAPI`, what the JS API ca
 
 ## Lines
 
-`LineTool` blocks the pen with `HandWriteClient.sendWritable(false)`, follows it by `motion_event` (every
-35 ms or so) and shows the snapped line in a window that lets touches through. It checks every second that a
-note is in front, as the block holds for all apps.
+`LineTool` blocks the pen with `HandWriteClient.sendWritable(false)`. `preview.rs` reads the pen itself (480 Hz)
+and draws the snapped line into the ink layer of the display, both with `~/code/rust/supernote_ink`; its
+`CLAUDE.md` has how that works. Java checks every second that a note is in front, as the block holds for all apps.
 
 - Replacing strokes after the note app drew them does not work out. Plugins can only delete with the undo
   history intact by lasso, which selects strokes if they are inside as a whole but geometries as soon as
   they touch the area, so it takes crossing lines along. Nor can plugins trigger undo.
 - Plugins cannot tell whether an eraser is selected (`getPenInfo` has the last pen), so dragging one draws.
-- The note app allows the pen again at times, hence `updateWritable`. The log then says "the pen was not
-  blocked".
-- The preview uses `EINK_SHOW_MODE_A2` and redraws only what changed; the mode of the system lags far
-  behind the pen. Never use mode 6 (FA2): it showed the grid in black for a moment and left ghosts
-  that took many full refreshes to go away.
+- The note app allows the pen again at times, such as after a change of pens or pages, hence `updateWritable`
+  whenever the pen comes near (`Event::Near`).
+- The preview is black for gray pens too: how gray ink is stored is not known.
+
+### Fast lines
+
+About 0.15 s after `insertGeometry` the note app empties the ink, also under lines that are still on their way or
+being drawn. All of this is needed for lines to neither blink, turn gray nor miss parts:
+
+- `repair` looks for that every 2 ms and has to stay fast: 35-70 ms were too slow.
+- The page is covered below the ink (`Layer::cover`), as the display may be repainted before `repair` runs.
+- A line on the page is no sign that it was added: the display merges ink into the page for up to 230 ms. A line
+  only settles after `Snapper.added`, and once the page has kept it for `SETTLE_TIME`.
+- Emptying the ink also cancels what the panel is still darkening, while its memory has it as black. `blank` and
+  `darken` have the panel do that again for what was drawn in the last 0.3 s.
+- Holding lines back until the pen rests made them blink afterwards.
+
+`build.nu --install --replay` makes a build that draws fast lines by itself, see `replay.rs`: clear the page,
+turn snapping on, then set the property. The memory of the display shows blinks, but neither gray lines nor
+missing parts; those take a photo or a slow-motion video. The last cells of a line may still show 25-50 ms late.
 
 ## Styles
 
