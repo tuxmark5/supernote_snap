@@ -281,6 +281,10 @@ final class Plugin {
         panel = Popover.drawPanel(this.divisions, style);
         int allowed = this.divisions;
         Point button = touch;
+        if (allowed != 0) {
+            // Otherwise the first line would not have the width of the pen.
+            readPen();
+        }
         mainThread.post(() -> tool.set(allowed, style, button));
         Log.i(TAG, "divisions " + this.divisions + ", style " + style);
         if (!isAllowed) {

@@ -58,16 +58,18 @@ being drawn. All of this is needed for lines to neither blink, turn gray nor mis
 - The page is covered below the ink (`Layer::cover`), as the display may be repainted before `repair` runs.
 - A line on the page is no sign that it was added: the display merges ink into the page for up to 230 ms. A line
   only settles after `Snapper.added`, and once the page has kept it for `SETTLE_TIME`.
-- Emptying the ink also cancels what the panel is still darkening, while its memory has it as black. `blank` and
-  `darken` have the panel do that again for what was drawn in the last 0.2 s, by turning it white in between.
-  The panel sometimes carries that out in full, which leaves parts of lines white for 0.2 s. So touch as few
-  pixels as possible: with 0.3 s the ends of finished lines vanished at times. Dark gray in between was worse,
-  lines flickered several times per page.
+- Emptying the ink also cancels what the panel is still darkening or lightening, while its memory has it as done.
+  `redo` repaints what was drawn or erased in the last 0.65 s (`Layer::redo`) each time. With 0.3 s, pieces of
+  erased lines stayed on the screen at times.
+- Do not turn pixels white (or dark gray) to have them darkened again: the panel sometimes carries that out in
+  full, which left gaps in lines, some of them for good.
 - Holding lines back until the pen rests made them blink afterwards.
 
 `build.nu --install --replay` makes a build that draws fast lines by itself, see `replay.rs`: clear the page,
-turn snapping on, then set the property. The memory of the display shows blinks, but neither gray lines nor
-missing parts; those take a photo or a slow-motion video. Artifacts are rare: two pages without any have proved nothing.
+turn snapping on, then set the property. With `:1` at its end the lines jump to the next column on their way, which
+tests erasing. After installing, the note page may ignore lines and "clear page" (`isLoadNoteDateFinish false` in
+logcat) until it is turned there and back. The memory of the display shows blinks, but neither gray lines nor
+missing parts nor leftovers; those take a photo or a slow-motion video. Artifacts are rare: two pages without any have proved nothing.
 
 ## Styles
 

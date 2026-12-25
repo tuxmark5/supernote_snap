@@ -33,17 +33,14 @@ const REPAIR_INTERVAL: Duration = Duration::from_millis(2);
 /// How often to look for lines on the page.
 const SETTLE_INTERVAL: Duration = Duration::from_millis(10);
 
-/// How long the panel takes to darken pixels, some 140 ms after it begins. When the ink is emptied before, it
-/// stops: they stay gray, or white if it had not begun, though its memory has them as black. With 300 ms,
-/// `blank` also turned ends of finished lines white, which was visible at times.
-const DARKEN_TIME: Duration = Duration::from_millis(200);
+/// For how long to repaint what was drawn or erased whenever the ink is emptied, which stops the panel, though the
+/// driver takes it for done. Repainting takes 0.2 s, or twice that if the panel was busy, and the ink may be
+/// emptied every 0.3 s: with less than that, some of it never got done.
+const REPAINT_TIME: Duration = Duration::from_millis(650);
 
-/// How long after the ink was emptied the panel stops darkening: the memory changes some milliseconds before.
-/// What is sent again too early stops as well.
+/// How long after the ink was emptied the panel stops: the memory changes some milliseconds before. What is
+/// sent again too early stops as well.
 const STOP_TIME: Duration = Duration::from_millis(15);
-
-/// How long to wait for the panel to take pixels for white, at most. It may be busy for some 55 ms.
-const BLANK_TIME: Duration = Duration::from_millis(120);
 
 /// How many pixels of a line to look at.
 const PROBES: usize = 16;
@@ -71,6 +68,9 @@ static FOLLOWER: Mutex<Option<Follower>> = Mutex::new(None);
 
 /// Pixels of the panel, sorted.
 type Pixels = Vec<(i32, i32)>;
+
+/// Erased pixels, with what the page has there.
+type Erased = Vec<(i32, i32, u8)>;
 
 /**************************************************************************************************/
 
@@ -155,11 +155,11 @@ struct Follower {
     /// What the panel may still be darkening, and since when.
     fresh: Vec<(Duration, Pixels)>,
 
-    /// When the ink was emptied, until `blank` deals with that.
+    /// When the ink was emptied, until `redo` deals with that.
     wiped: Option<Duration>,
 
-    /// Pixels to darken again once the panel takes them for white, and since when.
-    blank: Option<(Duration, Pixels)>,
+    /// What was erased lately, and when. The panel may still be lightening it.
+    gone: Vec<(Duration, Erased)>,
 
     /// What the page had where it is covered, for each pixel of the panel.
     covered: Vec<u8>,
@@ -185,7 +185,7 @@ impl Follower {
             drawn: Pixels::new(),
             fresh: Vec::new(),
             wiped: None,
-            blank: None,
+            gone: Vec::new(),
             covered: vec![NOT_COVERED; (WIDTH * HEIGHT) as usize],
         })
     }
@@ -193,11 +193,8 @@ impl Follower {
     /// Waits a moment for the pen.
     fn step(&mut self, options: Options) -> Result<Option<Event>> {
         let mut samples = Vec::new();
-        let timeout = if self.drawn.is_empty() && self.settling.is_empty() {
-            TIMEOUT
-        } else {
-            REPAIR_INTERVAL
-        };
+        let is_idle = self.drawn.is_empty() && self.settling.is_empty() && self.gone.is_empty();
+        let timeout = if is_idle { TIMEOUT } else { REPAIR_INTERVAL };
 
         #[cfg(all(feature = "replay", target_os = "android"))]
         let is_replaying = self.replay.read(&mut samples);
@@ -221,6 +218,7 @@ impl Follower {
 
         self.settle();
         self.repair();
+        self.watch();
         let is_changed = self.stroke.as_mut().is_some_and(|stroke| stroke.update(options));
 
         if is_changed && let Some(stroke) = &self.stroke {
@@ -314,7 +312,7 @@ impl Follower {
     /// being drawn. This has to be fast, see `REPAIR_INTERVAL`.
     fn repair(&mut self) {
         let layer = self.layer.clone();
-        let is_missing = |x, y| !layer.is_black(x, y) && !layer.is_blank(x, y);
+        let is_missing = |x, y| !layer.is_black(x, y);
         let mut is_wiped = self.lines().any(|line| probes(line).any(|(x, y)| is_missing(x, y)));
         // The page may also have been drawn anew without them.
         let is_page_new = self
@@ -322,11 +320,11 @@ impl Follower {
             .any(|line| probes(line).any(|(x, y)| !self.layer.is_page_dark(x, y)));
 
         if !is_wiped && !is_page_new {
-            if self.wiped.take_if(|wiped| now() - *wiped >= STOP_TIME).is_some() {
-                self.blank();
+            if self.wiped.take_if(|wiped| now().saturating_sub(*wiped) >= STOP_TIME).is_some() {
+                self.redo();
             }
 
-            return self.darken();
+            return;
         }
 
         let mut area = None;
@@ -352,61 +350,69 @@ impl Follower {
 
         if is_wiped {
             self.wiped = Some(now());
-            // They are black again.
-            self.fresh.extend(self.blank.take());
         }
     }
 
-    /// Begins to darken anew what the panel was darkening when the ink was emptied.
-    fn blank(&mut self) {
+    /// Repaints what the panel was repainting when the ink was emptied: without that, lines miss parts or are gray,
+    /// and erased ones stay on the screen, though no memory has them.
+    fn redo(&mut self) {
         let time = now();
-        let fresh = take(&mut self.fresh).into_iter();
-        let fresh = fresh.filter(|(since, _)| time - *since < DARKEN_TIME);
-        let blank = self.blank.take().into_iter();
-        // Those that are left are still on their way.
-        let mut pixels: Pixels = fresh.chain(blank).flat_map(|(_, pixels)| pixels).collect();
+        let is_recent = |since: &Duration| time.saturating_sub(*since) < REPAINT_TIME;
+        // They keep their times, or it would never end.
+        self.fresh.retain(|(since, _)| is_recent(since));
+        let mut pixels: Pixels =
+            self.fresh.iter().flat_map(|(_, pixels)| pixels).copied().collect();
         pixels.sort_unstable();
         pixels.dedup();
-
         // Some may be erased since.
-        pixels.retain(|pixel| {
-            let mut lines = self.lines();
-            lines.any(|line| line.binary_search(pixel).is_ok())
-        });
+        pixels.retain(|&(x, y)| !self.is_free(x, y));
 
         for &(x, y) in &pixels {
-            self.layer.blank(x, y);
+            self.layer.redo(x, y);
         }
 
-        if !pixels.is_empty() {
-            self.refresh((pixels.iter().copied().fold(None, join), Pixels::new()));
-            self.blank = Some((time, pixels));
+        self.refresh((pixels.iter().copied().fold(None, join), Pixels::new()));
+        self.gone.retain(|(since, _)| is_recent(since));
+        self.lighten(self.gone.iter().flat_map(|(_, pixels)| pixels).copied().collect());
+    }
+
+    /// Keeps the page light where something was erased: the display may just have merged that into it.
+    fn watch(&mut self) {
+        let time = now();
+        self.gone.retain(|(since, _)| time.saturating_sub(*since) < REPAINT_TIME);
+        let mut merged = Erased::new();
+
+        for (_, pixels) in &mut self.gone {
+            merged.extend(pixels.extract_if(.., |(x, y, _)| self.layer.is_page_dark(*x, *y)));
+        }
+
+        if !merged.is_empty() {
+            self.lighten(merged.clone());
+            self.gone.push((time, merged));
         }
     }
 
-    /// Goes on with `blank`. Each pixel waits for the panel by itself: those that go black too early stay as they
-    /// are.
-    fn darken(&mut self) {
-        let Some((since, mut pixels)) = self.blank.take() else { return };
-        let time = now();
-        pixels.retain(|&(x, y)| self.layer.is_blank(x, y));
+    /// Repaints erased pixels.
+    fn lighten(&self, mut pixels: Erased) {
+        pixels.retain(|&(x, y, _)| self.is_free(x, y));
 
-        let (waiting, ready): (Pixels, Pixels) = pixels
-            .into_iter()
-            .partition(|&(x, y)| time - since < BLANK_TIME && self.layer.is_shown(x, y));
-
-        for &(x, y) in &ready {
-            self.layer.fill(x, y);
+        if pixels.is_empty() {
+            return;
         }
 
-        if !ready.is_empty() {
-            self.refresh((ready.iter().copied().fold(None, join), Pixels::new()));
-            self.fresh.push((time, ready));
+        for &(x, y, old) in &pixels {
+            self.layer.uncover(x, y, old);
+            self.layer.erase(x, y);
+            self.layer.redo(x, y);
         }
 
-        if !waiting.is_empty() {
-            self.blank = Some((since, waiting));
-        }
+        let erased: Pixels = pixels.iter().map(|&(x, y, _)| (x, y)).collect();
+        self.refresh((erased.iter().copied().fold(None, join), erased));
+    }
+
+    /// Whether neither the stroke nor any line has a pixel.
+    fn is_free(&self, x: i32, y: i32) -> bool {
+        self.lines().all(|line| line.binary_search(&(x, y)).is_err())
     }
 
     /// Changes the stroke. Only touches pixels that differ, as the display takes longer for larger areas.
@@ -424,7 +430,7 @@ impl Follower {
         }
 
         let time = now();
-        self.fresh.retain(|(since, _)| time - *since < DARKEN_TIME);
+        self.fresh.retain(|(since, _)| time.saturating_sub(*since) < REPAINT_TIME);
         self.fresh.push((time, added));
 
         self.refresh((area, erased));
@@ -432,9 +438,8 @@ impl Follower {
 
     /// Erases what neither the stroke nor any line has. Returns what to refresh.
     fn erase(&mut self, pixels: &[(i32, i32)]) -> (Option<Rect>, Pixels) {
-        let lines = || self.lines();
-        let is_free = |pixel: &&(i32, i32)| lines().all(|line| line.binary_search(pixel).is_err());
-        let erased: Pixels = pixels.iter().filter(is_free).copied().collect();
+        let erased: Pixels = pixels.iter().copied().filter(|&(x, y)| self.is_free(x, y)).collect();
+        let mut gone = Erased::new();
 
         for &(x, y) in &erased {
             let old = std::mem::replace(&mut self.covered[index(x, y)], NOT_COVERED);
@@ -445,6 +450,11 @@ impl Follower {
             }
 
             self.layer.erase(x, y);
+            gone.extend(self.layer.light(x, y).map(|old| (x, y, old)));
+        }
+
+        if !gone.is_empty() {
+            self.gone.push((now(), gone));
         }
 
         (erased.iter().copied().fold(None, join), erased)
@@ -495,7 +505,7 @@ impl Settling {
     }
 
     fn is_settled(&self, time: Duration) -> bool {
-        self.found.is_some_and(|found| time - found >= SETTLE_TIME)
+        self.found.is_some_and(|found| time.saturating_sub(found) >= SETTLE_TIME)
     }
 
     fn is_over(&self, time: Duration) -> bool { self.is_settled(time) || self.until <= time }
