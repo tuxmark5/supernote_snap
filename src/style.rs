@@ -2,7 +2,8 @@ use crate::{Line, Point, grid::PITCH};
 
 /**************************************************************************************************/
 
-/// How often to go over each row of pixels: a single pass with such a thin marker leaves only specks.
+/// How often to go over each row of pixels: a single pass with such a thin marker leaves only
+/// specks.
 const PASSES: usize = 10;
 
 /// How much thickness, in the note's units, makes a pixel.
@@ -63,10 +64,9 @@ enum Turn {
     },
 }
 
-/**************************************************************************************************/
-
 impl Turn {
-    /// Lays a line flat. Horizontal ones stay where they are, others get where their pixels stay whole.
+    /// Lays a line flat. Horizontal ones stay where they are, others get where their pixels stay
+    /// whole.
     fn new([a, b]: Line) -> (Line, Self) {
         if a.y == b.y {
             return ([a, b], Self::None);
@@ -89,6 +89,7 @@ impl Turn {
         match self {
             Self::None => p,
             Self::Flip => flip(p),
+
             Self::Rotate { start, along } => Point {
                 x: start.x + p.x * along.x - p.y * along.y,
                 y: start.y + p.x * along.y + p.y * along.x,
@@ -99,8 +100,8 @@ impl Turn {
 
 /**************************************************************************************************/
 
-/// The bars that make up a line: where the middle of each begins and ends, and how thick they are. None if the
-/// line is solid.
+/// The bars that make up a line: where the middle of each begins and ends, and how thick they are.
+/// None if the line is solid.
 pub fn bars(line: Line, style: Style, thickness: f64) -> Vec<(Line, f64)> {
     let rows = rows(thickness);
     let (flat, turn) = Turn::new(line);
@@ -127,12 +128,11 @@ pub fn bars(line: Line, style: Style, thickness: f64) -> Vec<(Line, f64)> {
         .collect()
 }
 
-/**************************************************************************************************/
-
 /// The path of a single stroke that looks like several bars.
 ///
-/// The note app cannot leave gaps in a stroke, but the thinnest marker only leaves a faint line where it
-/// passes once. So it goes over the bars until they are black and crosses the gaps a single time.
+/// The note app cannot leave gaps in a stroke, but the thinnest marker only leaves a faint line
+/// where it passes once. So it goes over the bars until they are black and crosses the gaps a
+/// single time.
 pub fn draw(line: Line, style: Style, thickness: f64) -> Vec<Point> {
     if style == Style::Solid {
         return line.to_vec();
@@ -163,14 +163,50 @@ pub fn draw(line: Line, style: Style, thickness: f64) -> Vec<Point> {
 
 /**************************************************************************************************/
 
+/// Goes back and forth over a bar; begins and ends at its start.
+fn fill(bar: Bar, rows: usize, path: &mut Vec<Point>) {
+    for row in 0..rows {
+        let y = bar.top + row as f64;
+
+        for pass in 0..PASSES {
+            let (from, to) = if pass % 2 == 0 {
+                (bar.start, bar.end)
+            } else {
+                (bar.end, bar.start)
+            };
+
+            path.extend([from, to].map(|x| Point { x, y }));
+
+            // The marker leaves a dot every few pixels of its path. Steps back of varying lengths
+            // keep the dots of all passes from ending up in the same places.
+            let back = ((pass / 2 + row) % 4) as f64;
+
+            if back > 0.0 {
+                let x = to + back.min(bar.end - bar.start) * (from - to).signum();
+                path.extend([x, to].map(|x| Point { x, y }));
+            }
+        }
+    }
+}
+
 fn flip(p: Point) -> Point { Point { x: p.y, y: p.x } }
 
-/**************************************************************************************************/
+/// The distance between dashes or dots, and where their middles are along a line.
+///
+/// There is one on each end of the line. As those are on the grid and the distance is a fraction of
+/// a cell, lines next to each other align, however thick. Those `too_thick` for the distance by
+/// some factor only have every second one, or fourth and so on.
+fn middles(length: f64, per_cell: f64, too_thick: f64) -> (f64, impl Iterator<Item = f64>) {
+    let halvings = too_thick.max(1.0).log2().ceil();
+    let wanted = PITCH / per_cell * halvings.exp2();
+    let count = (length / wanted).round().max(1.0);
+    let period = length / count;
+
+    (period, (0..=count as usize).map(move |i| i as f64 * period))
+}
 
 /// How many pixels thick to draw a bar.
 fn rows(thickness: f64) -> f64 { (thickness / UNITS_PER_PIXEL).round().max(2.0) }
-
-/**************************************************************************************************/
 
 /// The bars of a line that is flat.
 fn split([a, b]: Line, style: Style, rows: f64) -> Vec<Bar> {
@@ -187,12 +223,14 @@ fn split([a, b]: Line, style: Style, rows: f64) -> Vec<Bar> {
 
     match style {
         Style::Solid => Vec::new(),
+
         Style::Dashed => {
             let (period, middles) = middles(length, DASHES_PER_CELL, rows / MAX_DASH_THICKNESS);
             let half = period * DASH_SHARE / 2.0;
             let clip = |at: f64| at.clamp(0.0, length);
             middles.map(|at| bar(clip(at - half), clip(at + half))).collect()
         }
+
         Style::Dotted => {
             let (_, middles) = middles(length, DOTS_PER_CELL, rows / MAX_DOT_THICKNESS);
 
@@ -201,53 +239,10 @@ fn split([a, b]: Line, style: Style, rows: f64) -> Vec<Bar> {
                 .map(|dot| Bar { end: dot.start + rows, ..dot })
                 .collect()
         }
+
         Style::Double => {
             let apart = (rows * (1.0 + DOUBLE_GAP) / 2.0).round();
             [top - apart, top + apart].map(|top| Bar { top, ..bar(0.0, length) }).to_vec()
-        }
-    }
-}
-
-/**************************************************************************************************/
-
-/// The distance between dashes or dots, and where their middles are along a line.
-///
-/// There is one on each end of the line. As those are on the grid and the distance is a fraction of a cell,
-/// lines next to each other align, however thick. Those `too_thick` for the distance by some factor only
-/// have every second one, or fourth and so on.
-fn middles(length: f64, per_cell: f64, too_thick: f64) -> (f64, impl Iterator<Item = f64>) {
-    let halvings = too_thick.max(1.0).log2().ceil();
-    let wanted = PITCH / per_cell * halvings.exp2();
-    let count = (length / wanted).round().max(1.0);
-    let period = length / count;
-
-    (period, (0..=count as usize).map(move |i| i as f64 * period))
-}
-
-/**************************************************************************************************/
-
-/// Goes back and forth over a bar; begins and ends at its start.
-fn fill(bar: Bar, rows: usize, path: &mut Vec<Point>) {
-    for row in 0..rows {
-        let y = bar.top + row as f64;
-
-        for pass in 0..PASSES {
-            let (from, to) = if pass % 2 == 0 {
-                (bar.start, bar.end)
-            } else {
-                (bar.end, bar.start)
-            };
-
-            path.extend([from, to].map(|x| Point { x, y }));
-
-            // The marker leaves a dot every few pixels of its path. Steps back of varying lengths keep
-            // the dots of all passes from ending up in the same places.
-            let back = ((pass / 2 + row) % 4) as f64;
-
-            if back > 0.0 {
-                let x = to + back.min(bar.end - bar.start) * (from - to).signum();
-                path.extend([x, to].map(|x| Point { x, y }));
-            }
         }
     }
 }

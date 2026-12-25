@@ -22,9 +22,12 @@ impl Picture {
     pub fn draw(self, canvas: &mut Canvas, frame: Frame) {
         match self {
             Self::Grid(settings) => draw_grid(canvas, frame, settings),
+
             Self::Style(style) => {
-                draw_line(canvas, frame, [[5.0, 24.0], [43.0, 24.0]], style, BLACK)
+                let line = [[5.0, 24.0], [43.0, 24.0]];
+                draw_line(canvas, frame, line, style, BLACK);
             }
+
             Self::Taps => draw_taps(canvas, frame),
         }
     }
@@ -35,27 +38,14 @@ impl Picture {
 /// The icon for the toolbar.
 pub fn icon(settings: Settings) -> Canvas {
     let mut canvas = Canvas::new(ICON, ICON);
+
     let shown = Settings {
         is_free: settings.is_free && settings.is_on(),
         ..settings
     };
+
     draw_grid(&mut canvas, Frame::default(), shown);
     canvas
-}
-
-/**************************************************************************************************/
-
-/// Two points with a line to come between them.
-fn draw_taps(canvas: &mut Canvas, frame: Frame) {
-    for (at, radius) in [
-        (9.0, 7.0),
-        (19.0, 1.5),
-        (24.0, 1.5),
-        (29.0, 1.5),
-        (39.0, 7.0),
-    ] {
-        canvas.circle(frame, [at, 48.0 - at], radius, BLACK);
-    }
 }
 
 /**************************************************************************************************/
@@ -119,8 +109,6 @@ fn draw_grid(canvas: &mut Canvas, frame: Frame, settings: Settings) {
     }
 }
 
-/**************************************************************************************************/
-
 /// A line between two points, and a bit beyond them.
 fn draw_line(canvas: &mut Canvas, frame: Frame, [a, b]: [[f64; 2]; 2], style: Style, shade: u8) {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -135,14 +123,17 @@ fn draw_line(canvas: &mut Canvas, frame: Frame, [a, b]: [[f64; 2]; 2], style: St
                 a[1] + along * dy + across * dx,
             ]
         };
+
         canvas.bar(frame, [point(start), point(end)], thickness, shade);
     };
 
     let count = match style {
         Style::Solid => return bar(-3.0, length + 3.0, 0.0, 6.0),
+
         Style::Double => {
             return [-4.5, 4.5].iter().for_each(|&by| bar(-3.0, length + 3.0, by, 4.0));
         }
+
         Style::Dashed => 2.0_f64.max((length / 14.0).round()),
         Style::Dotted => 3.0_f64.max((length / 10.0).round()),
     };
@@ -154,6 +145,19 @@ fn draw_line(canvas: &mut Canvas, frame: Frame, [a, b]: [[f64; 2]; 2], style: St
     for i in 0..count as usize {
         let start = i as f64 * period - 3.0;
         bar(start, start + period * filled, 0.0, 6.0);
+    }
+}
+
+/// Two points with a line to come between them.
+fn draw_taps(canvas: &mut Canvas, frame: Frame) {
+    for (at, radius) in [
+        (9.0, 7.0),
+        (19.0, 1.5),
+        (24.0, 1.5),
+        (29.0, 1.5),
+        (39.0, 7.0),
+    ] {
+        canvas.circle(frame, [at, 48.0 - at], radius, BLACK);
     }
 }
 
@@ -181,6 +185,7 @@ mod tests {
             .flat_map(|divisions| [icons(divisions, false), icons(divisions, true)])
             .flatten()
             .collect();
+
         all.sort();
         all.dedup();
         assert_eq!(all.len(), 17);

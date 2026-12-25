@@ -31,8 +31,8 @@ final class ToolbarButton {
     }
 
     /**
-     * Shows the settings. A new path makes the note app redraw its toolbar, but there it reads the path that
-     * it already had, so all files get the icon. `modifyButton` would not redraw at all.
+     * Shows the settings. A new path makes the note app redraw its toolbar, but there it reads the
+     * path that it already had, so all files get the icon. `modifyButton` would not redraw at all.
      */
     void show(int settings) throws IOException {
         Path folder = Paths.get(app.getPluginPath());
@@ -55,8 +55,9 @@ final class ToolbarButton {
         WritableArray apps = Arguments.createArray();
         apps.pushString("NOTE");
 
-        PluginButtonAPI.getInstance().registerButton(app, SIDE_BUTTON, apps, button, new PromiseImpl(
-                result -> {},
-                error -> Log.e(Plugin.TAG, "no button: " + Arrays.toString(error))));
+        PromiseImpl result = new PromiseImpl(
+                done -> {},
+                error -> Log.e(Plugin.TAG, "no button: " + Arrays.toString(error)));
+        PluginButtonAPI.getInstance().registerButton(app, SIDE_BUTTON, apps, button, result);
     }
 }

@@ -41,7 +41,10 @@ final class Popover extends View {
         return toBitmap(Snapper.panel(settings), Snapper.panelWidth());
     }
 
-    /** Opens next to where the button was tapped, if that is known. The panel must be for the settings. */
+    /**
+     * Opens next to where the button was tapped, if that is known. The panel must be for the
+     * settings.
+     */
     Popover(Context context, Point tap, Bitmap panel, int settings, Listener listener) {
         super(context);
         windows = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
@@ -76,8 +79,8 @@ final class Popover extends View {
     }
 
     /**
-     * Whether it was open when the button that is reported now was tapped. That tap already closed it, like
-     * any other outside of it.
+     * Whether it was open when the button that is reported now was tapped. That tap already closed
+     * it, like any other outside of it.
      */
     boolean wasOpen() {
         return isOpen || SystemClock.uptimeMillis() - closedOutside < BUTTON_DELAY;
@@ -90,8 +93,8 @@ final class Popover extends View {
             try {
                 windows.removeViewImmediate(this);
             } catch (IllegalArgumentException error) {
-                // The host already did when it stopped the plugin. Must not take the host down: the note app
-                // would drop the button from the toolbar.
+                // The host already did when it stopped the plugin. Must not take the host down: the
+                // note app would drop the button from the toolbar.
                 Log.i(Plugin.TAG, "the popover was gone");
             }
         }
@@ -100,7 +103,8 @@ final class Popover extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         canvas.drawBitmap(panel, 0, 0, null);
-        canvas.drawBitmap(pointer, place[2] == 0 ? 0 : panel.getWidth() - pointer.getWidth(), 0, null);
+        int side = place[2] == 0 ? 0 : panel.getWidth() - pointer.getWidth();
+        canvas.drawBitmap(pointer, side, 0, null);
     }
 
     @Override

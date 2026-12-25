@@ -38,7 +38,8 @@ const MARGIN: f64 = 34.0;
 /// From the edge of the screen to the tip of the pointer, past the toolbar.
 const TOOLBAR: f64 = 113.0;
 
-/// How close the pointer may get to the corners of the card, and the card to the edge of the screen.
+/// How close the pointer may get to the corners of the card, and the card to the edge of the
+/// screen.
 const CLEARANCE: f64 = 24.0;
 
 pub const WIDTH: usize = (CARD_WIDTH + MARGIN * 2.0) as usize;
@@ -60,6 +61,7 @@ pub struct Place {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pointer {
     pub is_right: bool,
+
     /// From the top of the panel.
     pub y: f64,
 }
@@ -81,33 +83,8 @@ struct Choice {
 
 /**************************************************************************************************/
 
-/// The place next to a button that was tapped at `x` and `y`.
-pub fn place(x: f64, y: f64, screen_width: f64, screen_height: f64) -> Place {
-    let is_right = x > screen_width / 2.0;
-
-    // Buttons in the middle of the screen are about as wide as the toolbar at its sides.
-    let left = if is_right {
-        (x - TOOLBAR / 2.0).min(screen_width - TOOLBAR) - WIDTH as f64
-    } else {
-        (x + TOOLBAR / 2.0).max(TOOLBAR)
-    };
-
-    let lowest = (screen_height - CARD_HEIGHT - CLEARANCE).max(CLEARANCE);
-    let top = (y - CARD_HEIGHT / 2.0).clamp(CLEARANCE, lowest).round();
-
-    Place {
-        left: left.round(),
-        top,
-        pointer: Pointer {
-            is_right,
-            y: (y - top).clamp(CLEARANCE, CARD_HEIGHT - CLEARANCE),
-        },
-    }
-}
-
-/**************************************************************************************************/
-
-/// The panel with a row for the grid and one for the style. Has space for the pointer at both sides.
+/// The panel with a row for the grid and one for the style. Has space for the pointer at both
+/// sides.
 pub fn draw(settings: Settings) -> Canvas {
     let mut canvas = Canvas::new(WIDTH, HEIGHT);
     let whole = Frame::default();
@@ -151,13 +128,12 @@ pub fn draw(settings: Settings) -> Canvas {
     canvas
 }
 
-/**************************************************************************************************/
-
-/// What goes in the space at the side of the panel. Apart from the panel, as only this has to wait for
-/// the tap on the button.
+/// What goes in the space at the side of the panel. Apart from the panel, as only this has to wait
+/// for the tap on the button.
 pub fn draw_pointer(pointer: Pointer) -> Canvas {
     let mut canvas = Canvas::new(MARGIN as usize, HEIGHT);
     let whole = Frame::default();
+
     let (tip, line) = if pointer.is_right {
         (MARGIN - 8.0, 0.0)
     } else {
@@ -165,24 +141,40 @@ pub fn draw_pointer(pointer: Pointer) -> Canvas {
     };
 
     canvas.circle(whole, [tip, pointer.y], 7.5, BLACK);
-    canvas.rect(
-        whole,
-        [line, pointer.y - 1.5, MARGIN - 8.0, 3.0],
-        0.0,
-        BLACK,
-    );
+    let bounds = [line, pointer.y - 1.5, MARGIN - 8.0, 3.0];
+    canvas.rect(whole, bounds, 0.0, BLACK);
     canvas
 }
 
-/**************************************************************************************************/
+/// The place next to a button that was tapped at `x` and `y`.
+pub fn place(x: f64, y: f64, screen_width: f64, screen_height: f64) -> Place {
+    let is_right = x > screen_width / 2.0;
+
+    // Buttons in the middle of the screen are about as wide as the toolbar at its sides.
+    let left = if is_right {
+        (x - TOOLBAR / 2.0).min(screen_width - TOOLBAR) - WIDTH as f64
+    } else {
+        (x + TOOLBAR / 2.0).max(TOOLBAR)
+    };
+
+    let lowest = (screen_height - CARD_HEIGHT - CLEARANCE).max(CLEARANCE);
+    let top = (y - CARD_HEIGHT / 2.0).clamp(CLEARANCE, lowest).round();
+
+    Place {
+        left: left.round(),
+        top,
+        pointer: Pointer {
+            is_right,
+            y: (y - top).clamp(CLEARANCE, CARD_HEIGHT - CLEARANCE),
+        },
+    }
+}
 
 /// The settings after a tap on the panel, if it hit anything.
 pub fn tap(x: f64, y: f64, settings: Settings) -> Option<Settings> {
     let cell = |at: f64, size: f64| (at >= 0.0).then_some((at / size) as usize);
-    let (row, column) = (
-        cell(y, CELL_HEIGHT)?,
-        cell(x - MARGIN - PADDING, CELL_WIDTH)?,
-    );
+    let row = cell(y, CELL_HEIGHT)?;
+    let column = cell(x - MARGIN - PADDING, CELL_WIDTH)?;
 
     choices(settings)
         .into_iter()
@@ -210,35 +202,36 @@ fn choices(settings: Settings) -> Vec<Choice> {
         divisions: settings.divisions.max(1),
         ..settings
     };
+
     let toggle = |is_set: bool| !is_set || !settings.is_on();
+
+    let (is_free, is_tapping) = (toggle(settings.is_free), toggle(settings.is_tapping));
+    let free = Settings { is_free: true, ..Settings::default() };
 
     let switches = [
         (
             settings.is_free,
-            Settings { is_free: toggle(settings.is_free), ..on },
-            Picture::Grid(Settings { is_free: true, ..Settings::default() }),
+            Settings { is_free, ..on },
+            Picture::Grid(free),
         ),
         (
             settings.is_tapping,
-            Settings {
-                is_tapping: toggle(settings.is_tapping),
-                ..on
-            },
+            Settings { is_tapping, ..on },
             Picture::Taps,
         ),
     ];
 
-    let switches =
-        switches
-            .into_iter()
-            .zip(GRIDS..)
-            .map(|((is_current, settings, picture), column)| Choice {
-                row: 0,
-                column,
-                is_current,
-                settings,
-                picture,
-            });
+    let switches = switches.into_iter().zip(GRIDS..).map(|(switch, column)| {
+        let (is_current, settings, picture) = switch;
+
+        Choice {
+            row: 0,
+            column,
+            is_current,
+            settings,
+            picture,
+        }
+    });
 
     let styles = Style::ALL.into_iter().enumerate().map(|(column, style)| Choice {
         row: 1,
@@ -263,67 +256,34 @@ mod tests {
         tap(x, CELL_HEIGHT * (row as f64 + 0.5), settings)
     }
 
+    fn on(divisions: u32, style: Style) -> Settings {
+        Settings { divisions, style, ..Settings::default() }
+    }
+
     #[test]
     fn grid_and_style_are_independent() {
-        let half = tap_cell(
-            0,
-            2,
-            Settings {
-                divisions: 1,
-                style: Style::Dotted,
-                ..Settings::default()
-            },
-        );
-        assert_eq!(
-            half,
-            Some(Settings {
-                divisions: 2,
-                style: Style::Dotted,
-                ..Settings::default()
-            })
-        );
+        let half = tap_cell(0, 2, on(1, Style::Dotted)).unwrap();
+        assert_eq!(half, on(2, Style::Dotted));
 
-        let double = tap_cell(1, 3, half.unwrap());
-        assert_eq!(
-            double,
-            Some(Settings {
-                divisions: 2,
-                style: Style::Double,
-                ..Settings::default()
-            })
-        );
-
-        assert_eq!(tap_cell(0, 0, double.unwrap()).unwrap().divisions, 0);
+        let double = tap_cell(1, 3, half).unwrap();
+        assert_eq!(double, on(2, Style::Double));
+        assert_eq!(tap_cell(0, 0, double), Some(on(0, Style::Double)));
     }
 
     #[test]
     fn choosing_a_style_turns_snapping_on() {
-        let dashed = Settings {
-            divisions: 1,
-            style: Style::Dashed,
-            ..Settings::default()
-        };
-        assert_eq!(tap_cell(1, 1, Settings::default()), Some(dashed));
+        let dashed = tap_cell(1, 1, Settings::default());
+        assert_eq!(dashed, Some(on(1, Style::Dashed)));
     }
 
     #[test]
     fn switches_go_with_any_grid() {
         let free = tap_cell(0, 3, Settings::default()).unwrap();
-        assert_eq!(
-            free,
-            Settings {
-                divisions: 1,
-                is_free: true,
-                ..Settings::default()
-            }
-        );
+        assert_eq!(free, Settings { is_free: true, ..on(1, Style::Solid) });
 
         let half = tap_cell(0, 2, free).unwrap();
         assert_eq!(half, Settings { divisions: 2, ..free });
-        assert_eq!(
-            tap_cell(0, 3, half),
-            Some(Settings { is_free: false, ..half })
-        );
+        assert_eq!(tap_cell(0, 3, half), Some(on(2, Style::Solid)));
 
         let taps = tap_cell(0, 4, half).unwrap();
         assert_eq!(taps, Settings { is_tapping: true, ..half });

@@ -5,11 +5,19 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import com.facebook.react.bridge.ReadableMap;
 
-/** Where the screen was last touched, as button events do not say where the button is. For any thread. */
+/**
+ * Where the screen was last touched, as button events do not say where the button is. For any
+ * thread.
+ */
 final class Touches {
-    /** How old a touch may be to be the tap on the button, which the note app may report late; milliseconds. */
+    /**
+     * How old a touch may be to be the tap on the button, which the note app may report late;
+     * milliseconds.
+     */
     private static final int TAP_AGE = 1500;
-    /** By how much a hand may touch the screen later than the pen that it holds, in milliseconds. */
+    /**
+     * By how much a hand may touch the screen later than the pen that it holds, in milliseconds.
+     */
     private static final int HAND_DELAY = 500;
 
     private static final class Touch {
@@ -36,7 +44,9 @@ final class Touches {
         return isPen && action == MotionEvent.ACTION_DOWN;
     }
 
-    /** Where the button was just tapped, or `null`. Buttons react when the pen or finger is lifted. */
+    /**
+     * Where the button was just tapped, or `null`. Buttons react when the pen or finger is lifted.
+     */
     synchronized Point findTap() {
         boolean isPen = pen.point != null && pen.time > finger.time - HAND_DELAY;
         Touch touch = isPen ? pen : finger;

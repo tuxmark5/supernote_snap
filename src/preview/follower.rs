@@ -12,15 +12,16 @@ use crate::{
 /// How often to look at the settings while the pen is away.
 const TIMEOUT: Duration = Duration::from_millis(50);
 
-/// How often to look whether the ink was emptied. A line that was missing for 34 ms was turned white and black
-/// again by the panel, which left it gray; 14 ms did no harm.
+/// How often to look whether the ink was emptied. A line that was missing for 34 ms was turned
+/// white and black again by the panel, which left it gray; 14 ms did no harm.
 const REPAIR_INTERVAL: Duration = Duration::from_millis(2);
 
 /// How often to report a pen that stays above the screen.
 const NEAR_INTERVAL: Duration = Duration::from_millis(200);
 
-/// How often to report a pen that just touched the screen, and for how long. The first time after the note was
-/// opened or came back, the note app answers that by allowing it to write, some 20 ms later.
+/// How often to report a pen that just touched the screen, and for how long. The first time after
+/// the note was opened or came back, the note app answers that by allowing it to write, some 20 ms
+/// later.
 const TOUCH_INTERVAL: Duration = Duration::from_millis(20);
 const TOUCH_TIME: Duration = Duration::from_millis(300);
 
@@ -30,8 +31,8 @@ const TOUCH_TIME: Duration = Duration::from_millis(300);
 pub enum Event {
     Line(Finished),
 
-    /// The pen is about to touch the screen or just did, so the note app has to be kept from writing: it allows that
-    /// again by itself, such as after a change of pens or pages.
+    /// The pen is about to touch the screen or just did, so the note app has to be kept from
+    /// writing: it allows that again by itself, such as after a change of pens or pages.
     Near,
 }
 
@@ -86,6 +87,7 @@ impl Follower {
         } else {
             REPAIR_INTERVAL
         };
+
         let mut samples = Vec::new();
         self.input.read(timeout, &mut samples)?;
 
@@ -134,12 +136,12 @@ impl Follower {
         stroke.update(options);
         self.mark = stroke.mark();
         let line = stroke.line();
-        let is_kept = line.is_some() || self.mark.is_some();
-        self.overlay.show(if is_kept {
-            stroke.pixels
-        } else {
-            Pixels::new()
-        });
+
+        if line.is_none() && self.mark.is_none() {
+            stroke.pixels.clear();
+        }
+
+        self.overlay.show(stroke.pixels);
 
         let line = line?;
         self.count = self.count.wrapping_add(1);
@@ -157,11 +159,13 @@ impl Follower {
         let time = now();
         let is_above = samples.last().is_some_and(|sample| !sample.is_touching);
         let is_new = self.stroke.as_ref().is_some_and(|stroke| stroke.is_new(TOUCH_TIME));
+
         let interval = if is_new {
             TOUCH_INTERVAL
         } else {
             NEAR_INTERVAL
         };
+
         let is_due = (is_above || is_new) && time.saturating_sub(self.near) >= interval;
 
         if is_due {

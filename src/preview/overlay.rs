@@ -19,13 +19,14 @@ type Erased = Vec<(i32, i32, u8)>;
 /// How often to look for lines on the page.
 const SEARCH_INTERVAL: Duration = Duration::from_millis(10);
 
-/// For how long to repaint what was drawn or erased whenever the ink is emptied, which stops the panel, though the
-/// driver takes it for done. Repainting takes 0.2 s, or twice that if the panel was busy, and the ink may be
-/// emptied every 0.3 s: with less than that, some of it never got done.
+/// For how long to repaint what was drawn or erased whenever the ink is emptied, which stops the
+/// panel, though the driver takes it for done. Repainting takes 0.2 s, or twice that if the panel
+/// was busy, and the ink may be emptied every 0.3 s: with less than that, some of it never got
+/// done.
 const REPAINT_TIME: Duration = Duration::from_millis(650);
 
-/// How long after the ink was emptied the panel stops: the memory changes some milliseconds before. What is
-/// sent again too early stops as well.
+/// How long after the ink was emptied the panel stops: the memory changes some milliseconds before.
+/// What is sent again too early stops as well.
 const STOP_TIME: Duration = Duration::from_millis(15);
 
 /// How many pixels of a line to look at.
@@ -36,8 +37,8 @@ const NOT_COVERED: u8 = u8::MAX;
 
 /**************************************************************************************************/
 
-/// What is drawn over the page: the stroke, and lines that the note app may not show yet. Keeps them there while
-/// the note app empties the ink, as `CLAUDE.md` describes.
+/// What is drawn over the page: the stroke, and lines that the note app may not show yet. Keeps
+/// them there while the note app empties the ink, as `CLAUDE.md` describes.
 pub struct Overlay {
     layer: Arc<Layer>,
     refresher: Refresher,
@@ -86,7 +87,14 @@ impl Overlay {
         self.drawn.is_empty() && self.settling.is_empty() && self.gone.is_empty()
     }
 
-    /// Changes the stroke. Only touches pixels that differ, as the display takes longer for larger areas.
+    /// Keeps the stroke until the page has it as a line, for which `update` has to be told of the
+    /// number.
+    pub fn keep(&mut self, id: i32) {
+        self.settling.push(Settling::new(id, take(&mut self.drawn)));
+    }
+
+    /// Changes the stroke. Only touches pixels that differ, as the display takes longer for larger
+    /// areas.
     pub fn show(&mut self, wanted: Pixels) {
         let before = replace(&mut self.drawn, wanted);
         let erased = self.erase(&before);
@@ -111,12 +119,8 @@ impl Overlay {
         self.refresh(area, erased);
     }
 
-    /// Keeps the stroke until the page has it as a line, for which `update` has to be told of the number.
-    pub fn keep(&mut self, id: i32) {
-        self.settling.push(Settling::new(id, take(&mut self.drawn)));
-    }
-
-    /// Has to be called all the time. Takes the numbers of lines, and whether they were added or given up.
+    /// Has to be called all the time. Takes the numbers of lines, and whether they were added or
+    /// given up.
     pub fn update(&mut self, added: &[(i32, bool)]) {
         self.settle(added);
         self.repair();
@@ -169,8 +173,8 @@ impl Overlay {
         }
     }
 
-    /// The note app empties the whole layer after it adds a line. Others may still be on their way then, or
-    /// being drawn. This has to be fast, see `REPAIR_INTERVAL`.
+    /// The note app empties the whole layer after it adds a line. Others may still be on their way
+    /// then, or being drawn. This has to be fast, see `REPAIR_INTERVAL`.
     fn repair(&mut self) {
         let has = |is_there: &dyn Fn(i32, i32) -> bool| {
             self.lines().all(|line| probes(line).all(|(x, y)| is_there(x, y)))
@@ -210,12 +214,13 @@ impl Overlay {
         }
     }
 
-    /// Repaints what the panel was repainting when the ink was emptied: without that, lines miss parts or are gray,
-    /// and erased ones stay on the screen, though no memory has them.
+    /// Repaints what the panel was repainting when the ink was emptied: without that, lines miss
+    /// parts or are gray, and erased ones stay on the screen, though no memory has them.
     fn redo(&mut self) {
         let time = now();
         // They keep their times, or it would never end.
         self.fresh.retain(|(since, _)| is_recent(*since, time));
+
         let mut pixels: Pixels =
             self.fresh.iter().flat_map(|(_, pixels)| pixels).copied().collect();
 
@@ -236,7 +241,8 @@ impl Overlay {
         self.lighten(self.gone.iter().flat_map(|(_, pixels)| pixels).copied().collect());
     }
 
-    /// Keeps the page light where something was erased: the display may just have merged that into it.
+    /// Keeps the page light where something was erased: the display may just have merged that into
+    /// it.
     fn watch(&mut self) {
         let time = now();
         self.gone.retain(|(since, _)| is_recent(*since, time));
@@ -257,16 +263,6 @@ impl Overlay {
 
 // What the steps have in common.
 impl Overlay {
-    /// The pixels of all lines and of the stroke, which is last.
-    fn lines(&self) -> impl DoubleEndedIterator<Item = &Pixels> {
-        self.settling.iter().map(|line| &line.pixels).chain([&self.drawn])
-    }
-
-    /// Whether the stroke or any line has a pixel.
-    fn is_used(&self, x: i32, y: i32) -> bool {
-        self.lines().any(|line| line.binary_search(&(x, y)).is_ok())
-    }
-
     /// Darkens the page as well, in case the ink is emptied.
     fn cover(&mut self, x: i32, y: i32) {
         if let Some(old) = self.layer.cover(x, y) {
@@ -298,6 +294,11 @@ impl Overlay {
         erased
     }
 
+    /// Whether the stroke or any line has a pixel.
+    fn is_used(&self, x: i32, y: i32) -> bool {
+        self.lines().any(|line| line.binary_search(&(x, y)).is_ok())
+    }
+
     /// Repaints erased pixels.
     fn lighten(&self, mut pixels: Erased) {
         pixels.retain(|&(x, y, _)| !self.is_used(x, y));
@@ -310,6 +311,11 @@ impl Overlay {
 
         let erased: Pixels = pixels.iter().map(|&(x, y, _)| (x, y)).collect();
         self.refresh(Rect::around(&erased), erased);
+    }
+
+    /// The pixels of all lines and of the stroke, which is last.
+    fn lines(&self) -> impl DoubleEndedIterator<Item = &Pixels> {
+        self.settling.iter().map(|line| &line.pixels).chain([&self.drawn])
     }
 
     /// Has the panel show an area. It takes what was erased apart, as that needs more time.

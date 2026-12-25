@@ -19,8 +19,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The API of the plugin host, used the way that `sn-plugin-lib` does from JS. Many calls wait for an answer, so
- * they are not for the main thread.
+ * The API of the plugin host, used the way that `sn-plugin-lib` does from JS. Many calls wait for
+ * an answer, so they are not for the main thread.
  */
 final class Host {
     /** The version of `sn-plugin-lib` to pass for; it decides on the units of coordinates. */

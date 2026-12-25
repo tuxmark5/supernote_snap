@@ -30,6 +30,7 @@ impl Grid {
 
         let divisions = divisions.max(1);
         let pitch = PITCH / f64::from(divisions);
+
         let positions = |first: u32, lines: u32| {
             (0..=(lines - 1) * divisions)
                 .map(|i| f64::from(first) + pitch * f64::from(i))

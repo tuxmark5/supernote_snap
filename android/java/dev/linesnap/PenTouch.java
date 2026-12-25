@@ -10,7 +10,10 @@ import android.view.MotionEvent;
 final class PenTouch {
     private PenTouch() {}
 
-    /** Touches the app in front, but cancels that at once. Calls back once that app has dealt with it. */
+    /**
+     * Touches the app in front, but cancels that at once. Calls back once that app has dealt with
+     * it.
+     */
     static void sendCancelled(int x, int y, Runnable onDone) {
         long begin = SystemClock.uptimeMillis();
         // It waits for the app.

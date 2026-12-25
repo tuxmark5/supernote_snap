@@ -1,10 +1,15 @@
-//! Draws lines without a pen, to test a build with the feature `replay` on the tablet: snapping has to be on
-//! and the note open upright on its left side. `setprop debug.linesnap.replay ID:LINES:MILLISECONDS`
-//! starts it, with the time from one line to the next. With `:1` after it, each line starts in one column of the
-//! grid and jumps to the next at another time, and only every other column is used. With `:2`, the second of four
-//! lines jumps from the second column to the third, and the next one is drawn where it was erased.
-//! With `:3` the lines are diagonal, which takes snapping in any direction.
-//! With `:4` there are taps instead, two for each line.
+//! Draws lines without a pen, to test a build with the feature `replay` on the tablet: snapping has
+//! to be on and the note open upright on its left side. `setprop debug.linesnap.replay
+//! ID:LINES:MILLISECONDS:PATTERN` starts it, with a new number as the id and the time from one line
+//! to the next. The patterns:
+//!
+//! - 0, or none: a line in each column of the grid.
+//! - 1: each line starts in one column and jumps to the next, every time a little earlier. Only
+//!   every other column is used.
+//! - 2: the second of four lines jumps from the second column to the third, and the next one is
+//!   drawn where it was erased.
+//! - 3: diagonal lines, which take snapping in any direction.
+//! - 4: two taps for each line, which take that setting.
 
 use std::{ffi::CStr, thread, time::Duration};
 
@@ -31,8 +36,6 @@ pub struct Replay {
     line_time: Duration,
     pattern: u32,
 }
-
-/**************************************************************************************************/
 
 impl Replay {
     pub fn new() -> Self { Self { started: property(), ..Self::default() } }
@@ -75,7 +78,8 @@ impl Replay {
         };
 
         let x = match self.pattern {
-            // The middle of the stroke counts. Each line jumps a little earlier than the one before.
+            // The middle of the stroke counts. Each line jumps a little earlier than the one
+            // before.
             1 => 182 + 119 * line + jump,
             2 => 170 + 295 * (line / 4) + [0, 71 + jump, 59, 177][line as usize % 4],
             3 => 170 + 59 * line + (354.0 * along) as i32,

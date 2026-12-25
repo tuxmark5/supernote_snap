@@ -38,6 +38,9 @@ impl Settings {
         }
     }
 
+    /// Whether strokes become lines.
+    pub fn is_on(self) -> bool { self.divisions > 0 }
+
     /// A single number, for Java to pass around without knowing what there is to set.
     pub fn to_bits(self) -> u32 {
         self.divisions << DIVISIONS.0
@@ -45,9 +48,6 @@ impl Settings {
             | u32::from(self.is_tapping) << TAPPING.0
             | (self.style as u32) << STYLE.0
     }
-
-    /// Whether strokes become lines.
-    pub fn is_on(self) -> bool { self.divisions > 0 }
 }
 
 /**************************************************************************************************/
@@ -58,14 +58,13 @@ mod tests {
 
     #[test]
     fn survives_as_a_number() {
-        for divisions in 0..3 {
-            for (is_free, is_tapping) in
-                [(false, false), (false, true), (true, false), (true, true)]
-            {
-                for style in Style::ALL {
-                    let settings = Settings { divisions, is_free, is_tapping, style };
-                    assert_eq!(Settings::from_bits(settings.to_bits()), settings);
-                }
+        let switches = [(false, false), (false, true), (true, false), (true, true)];
+
+        for (is_free, is_tapping) in switches {
+            for (divisions, style) in (0..3).flat_map(|n| Style::ALL.map(|style| (n, style))) {
+                let settings = Settings { divisions, is_free, is_tapping, style };
+
+                assert_eq!(Settings::from_bits(settings.to_bits()), settings);
             }
         }
 

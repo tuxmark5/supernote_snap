@@ -10,8 +10,29 @@ const MIN_LENGTH: f64 = 0.6;
 
 /**************************************************************************************************/
 
-/// The line between two points of the grid that a stroke from `a` to `b` stands for, if any. It is horizontal or
-/// vertical unless lines are free to go in any direction.
+/// The line from a point of the grid to the one that `to` stands for, if that is another one.
+/// Unless lines are free, it goes along the axis that is closer.
+pub fn connect(from: Point, to: Point, grid: &Grid, is_free: bool) -> Option<Line> {
+    let mut end = grid.snap(to);
+
+    if !is_free {
+        if (to.x - from.x).abs() >= (to.y - from.y).abs() {
+            end.y = from.y;
+        } else {
+            end.x = from.x;
+        }
+    }
+
+    (end != from).then_some([from, end])
+}
+
+/// Whether a stroke from `a` to `b` is too short for a line.
+pub fn is_tap(a: Point, b: Point, grid: &Grid) -> bool {
+    (b.x - a.x).hypot(b.y - a.y) < grid.pitch * MIN_LENGTH
+}
+
+/// The line between two points of the grid that a stroke from `a` to `b` stands for, if any. It is
+/// horizontal or vertical unless lines are free to go in any direction.
 pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<Line> {
     if is_tap(a, b, grid) {
         return None;
@@ -41,29 +62,6 @@ pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<Line> {
 
 /**************************************************************************************************/
 
-/// Whether a stroke from `a` to `b` is too short for a line.
-pub fn is_tap(a: Point, b: Point, grid: &Grid) -> bool {
-    (b.x - a.x).hypot(b.y - a.y) < grid.pitch * MIN_LENGTH
-}
-
-/// The line from a point of the grid to the one that `to` stands for, if that is another one. Unless lines are
-/// free, it goes along the axis that is closer.
-pub fn connect(from: Point, to: Point, grid: &Grid, is_free: bool) -> Option<Line> {
-    let mut end = grid.snap(to);
-
-    if !is_free {
-        if (to.x - from.x).abs() >= (to.y - from.y).abs() {
-            end.y = from.y;
-        } else {
-            end.x = from.x;
-        }
-    }
-
-    (end != from).then_some([from, end])
-}
-
-/**************************************************************************************************/
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +79,7 @@ mod tests {
 
     fn snap(a: (f64, f64), b: (f64, f64), divisions: u32) -> Option<[(f64, f64); 2]> {
         let point = |(x, y)| Point { x, y };
+
         super::snap(point(a), point(b), &grid(divisions), false)
             .map(|line| line.map(|p| (p.x, p.y)))
     }
@@ -92,14 +91,10 @@ mod tests {
             super::snap(point(a), point(b), &grid(1), true).map(|line| line.map(|p| (p.x, p.y)))
         };
 
-        assert_eq!(
-            snap((90.0, 130.0), (430.0, 250.0)),
-            Some([(81.0, 140.0), (435.0, 258.0)])
-        );
-        assert_eq!(
-            snap((430.0, 150.0), (90.0, 130.0)),
-            Some([(435.0, 140.0), (81.0, 140.0)])
-        );
+        let down = snap((90.0, 130.0), (430.0, 250.0));
+        assert_eq!(down, Some([(81.0, 140.0), (435.0, 258.0)]));
+        let flat = snap((430.0, 150.0), (90.0, 130.0));
+        assert_eq!(flat, Some([(435.0, 140.0), (81.0, 140.0)]));
         assert_eq!(snap((62.0, 62.0), (100.0, 100.0)), None);
     }
 

@@ -18,11 +18,10 @@ pub struct Frame {
 /// An image in shades of gray, transparent where nothing was drawn.
 pub struct Canvas {
     width: usize,
+
     /// Shade and opacity.
     pixels: Vec<(f64, f64)>,
 }
-
-/**************************************************************************************************/
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Self {
@@ -30,22 +29,6 @@ impl Canvas {
             width,
             pixels: vec![(0.0, 0.0); width * height],
         }
-    }
-
-    /// Fills a rectangle whose corners are rounded by `radius`.
-    pub fn rect(&mut self, frame: Frame, [x, y, width, height]: [f64; 4], radius: f64, shade: u8) {
-        let (center_x, center_y) = (x + width / 2.0, y + height / 2.0);
-
-        self.fill(frame, [x, y, width, height], shade, |x, y| {
-            let dx = ((x - center_x).abs() - width / 2.0 + radius).max(0.0);
-            let dy = ((y - center_y).abs() - height / 2.0 + radius).max(0.0);
-            dx.hypot(dy) <= radius || (radius == 0.0 && dx == 0.0 && dy == 0.0)
-        });
-    }
-
-    pub fn circle(&mut self, frame: Frame, [x, y]: [f64; 2], radius: f64, shade: u8) {
-        let bounds = [x - radius, y - radius, radius * 2.0, radius * 2.0];
-        self.rect(frame, bounds, radius, shade);
     }
 
     /// Fills a bar between two points.
@@ -62,6 +45,33 @@ impl Canvas {
         });
     }
 
+    pub fn circle(&mut self, frame: Frame, [x, y]: [f64; 2], radius: f64, shade: u8) {
+        let bounds = [x - radius, y - radius, radius * 2.0, radius * 2.0];
+        self.rect(frame, bounds, radius, shade);
+    }
+
+    /// Fills a rectangle whose corners are rounded by `radius`.
+    pub fn rect(&mut self, frame: Frame, [x, y, width, height]: [f64; 4], radius: f64, shade: u8) {
+        let (center_x, center_y) = (x + width / 2.0, y + height / 2.0);
+
+        self.fill(frame, [x, y, width, height], shade, |x, y| {
+            let dx = ((x - center_x).abs() - width / 2.0 + radius).max(0.0);
+            let dy = ((y - center_y).abs() - height / 2.0 + radius).max(0.0);
+            dx.hypot(dy) <= radius || (radius == 0.0 && dx == 0.0 && dy == 0.0)
+        });
+    }
+
+    /// The pixels as Android's `Color`: alpha, red, green and blue.
+    pub fn to_argb(&self) -> Vec<i32> {
+        self.pixels
+            .iter()
+            .map(|&(shade, opacity)| {
+                let [shade, alpha] = [shade, opacity * 255.0].map(|n| n.round() as u8);
+                i32::from_be_bytes([alpha, shade, shade, shade])
+            })
+            .collect()
+    }
+
     fn fill(
         &mut self,
         frame: Frame,
@@ -71,6 +81,7 @@ impl Canvas {
     ) {
         let rows = self.pixels.len() / self.width;
         let first = |at: f64, offset: f64| (offset + at).floor().max(0.0) as usize;
+
         let last = |at: f64, offset: f64, limit: usize| {
             ((offset + at).ceil().max(0.0) as usize).min(limit)
         };
@@ -91,6 +102,7 @@ impl Canvas {
                 }
 
                 let sample = |i: usize| (i as f64 + 0.5) / SAMPLES as f64;
+
                 let hits = (0..SAMPLES * SAMPLES)
                     .filter(|i| is_covered(sample(i % SAMPLES), sample(i / SAMPLES)))
                     .count();
@@ -104,17 +116,6 @@ impl Canvas {
                 }
             }
         }
-    }
-
-    /// The pixels as Android's `Color`: alpha, red, green and blue.
-    pub fn to_argb(&self) -> Vec<i32> {
-        self.pixels
-            .iter()
-            .map(|&(shade, opacity)| {
-                let [shade, alpha] = [shade, opacity * 255.0].map(|n| n.round() as u8);
-                i32::from_be_bytes([alpha, shade, shade, shade])
-            })
-            .collect()
     }
 }
 

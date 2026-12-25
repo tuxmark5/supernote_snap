@@ -6,16 +6,16 @@ use crate::preview::Pixels;
 
 /**************************************************************************************************/
 
-/// How long the page has to have a line for it to stay. Before, the ink gets there for up to 230 ms and goes
-/// again, as the display merges the two when the note app empties the ink.
+/// How long the page has to have a line for it to stay. Before, the ink gets there for up to 230 ms
+/// and goes again, as the display merges the two when the note app empties the ink.
 const SETTLE_TIME: Duration = Duration::from_millis(350);
 
-/// How long the panel has to be left alone after it was asked to paint a line. If the ink is emptied before, parts of
-/// it may be missing for good, so they are painted again.
+/// How long the panel has to be left alone after it was asked to paint a line. If the ink is
+/// emptied before, parts of it may be missing for good, so they are painted again.
 const PAINT_TIME: Duration = Duration::from_millis(400);
 
-/// When to let go of a line regardless of that, after it was drawn: whoever draws three lines per second never
-/// leaves the panel alone. Until then it was painted about four times.
+/// When to let go of a line regardless of that, after it was drawn: whoever draws three lines per
+/// second never leaves the panel alone. Until then it was painted about four times.
 const PAINT_LIMIT: Duration = Duration::from_millis(1300);
 
 /// How long to wait for that after a line was added. Gray ones are not recognized on the page.
@@ -60,21 +60,6 @@ impl Settling {
         }
     }
 
-    /// Tells that the note app has it now, or that it will not get it.
-    pub fn resolve(&mut self, is_added: bool, time: Duration) {
-        self.is_added = is_added;
-        self.until = if is_added { time + ARRIVAL_TIME } else { time };
-    }
-
-    /// Tells that the panel was asked to paint it.
-    pub fn paint(&mut self, time: Duration) { self.painted = time; }
-
-    /// Looks whether the page has it, given which of its pixels are dark there.
-    pub fn search(&mut self, is_dark: impl Fn(i32, i32) -> bool, time: Duration) {
-        let is_found = self.is_added && self.is_found(is_dark);
-        self.found = is_found.then(|| self.found.unwrap_or(time));
-    }
-
     pub fn is_over(&self, time: Duration) -> bool { self.is_settled(time) || self.until <= time }
 
     pub fn is_settled(&self, time: Duration) -> bool {
@@ -82,6 +67,21 @@ impl Settling {
             || time.saturating_sub(self.drawn) >= PAINT_LIMIT;
 
         is_painted && self.found.is_some_and(|found| time.saturating_sub(found) >= SETTLE_TIME)
+    }
+
+    /// Tells that the panel was asked to paint it.
+    pub fn paint(&mut self, time: Duration) { self.painted = time; }
+
+    /// Tells that the note app has it now, or that it will not get it.
+    pub fn resolve(&mut self, is_added: bool, time: Duration) {
+        self.is_added = is_added;
+        self.until = if is_added { time + ARRIVAL_TIME } else { time };
+    }
+
+    /// Looks whether the page has it, given which of its pixels are dark there.
+    pub fn search(&mut self, is_dark: impl Fn(i32, i32) -> bool, time: Duration) {
+        let is_found = self.is_added && self.is_found(is_dark);
+        self.found = is_found.then(|| self.found.unwrap_or(time));
     }
 
     /// The grid alone may cover some of it, and the edges may differ a little.

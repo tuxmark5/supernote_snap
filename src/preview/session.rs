@@ -1,4 +1,5 @@
-//! What Java calls, from several threads: one waits in `next_event`, others change the settings meanwhile.
+//! What Java calls, from several threads: one waits in `next_event`, others change the settings
+//! meanwhile.
 
 use std::{
     io::Result,
@@ -39,16 +40,6 @@ pub fn start() -> i32 {
     control.session
 }
 
-pub fn stop(session: i32) {
-    let mut control = control();
-
-    if control.session == session {
-        control.session += 1;
-        control.options = None;
-        CHANGED.notify_all();
-    }
-}
-
 /// Lets the pen draw lines, or not with `None`.
 pub fn set(session: i32, options: Option<Options>) {
     let mut control = control();
@@ -58,9 +49,6 @@ pub fn set(session: i32, options: Option<Options>) {
         CHANGED.notify_all();
     }
 }
-
-/// Tells that the note app has a line now, or that it will not get it.
-pub fn added(id: i32, is_added: bool) { added_lines().push((id, is_added)); }
 
 /// Follows the pen until something happens. `None` once the session is over.
 pub fn next_event(session: i32) -> Result<Option<Event>> {
@@ -109,14 +97,27 @@ pub fn next_event(session: i32) -> Result<Option<Event>> {
     }
 }
 
-/**************************************************************************************************/
+/// Tells that the note app has a line now, or that it will not get it.
+pub fn added(id: i32, is_added: bool) { added_lines().push((id, is_added)); }
 
-fn control() -> MutexGuard<'static, Control> {
-    CONTROL.lock().unwrap_or_else(PoisonError::into_inner)
+pub fn stop(session: i32) {
+    let mut control = control();
+
+    if control.session == session {
+        control.session += 1;
+        control.options = None;
+        CHANGED.notify_all();
+    }
 }
+
+/**************************************************************************************************/
 
 fn added_lines() -> MutexGuard<'static, Vec<(i32, bool)>> {
     ADDED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn control() -> MutexGuard<'static, Control> {
+    CONTROL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /**************************************************************************************************/

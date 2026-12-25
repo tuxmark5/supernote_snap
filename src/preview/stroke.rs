@@ -127,7 +127,8 @@ impl Stroke {
         }
     }
 
-    /// The point that waits for another one once the pen is lifted. A second tap on it takes it back.
+    /// The point that waits for another one once the pen is lifted. A second tap on it takes it
+    /// back.
     pub fn mark(&self) -> Option<Mark> {
         match self.shape? {
             Shape::Dot(point) if self.from.is_none() => Some(Mark {
@@ -182,9 +183,10 @@ impl Stroke {
             Shape::Line(line) => raster::line(line, options.settings.style, options.thickness),
         };
 
-        pixels
-            .iter_mut()
-            .for_each(|pixel| *pixel = self.rotation.to_panel(pixel.0, pixel.1));
+        for (x, y) in &mut pixels {
+            (*x, *y) = self.rotation.to_panel(*x, *y);
+        }
+
         pixels.retain(|(x, y)| (0..WIDTH).contains(x) && (0..HEIGHT).contains(y));
         pixels.sort_unstable();
         pixels.dedup();
@@ -224,12 +226,14 @@ mod tests {
         options: Options,
     ) -> Stroke {
         let (x, y) = options.rotation.to_panel(from.0, from.1);
+
         let sample = Sample {
             x,
             y,
             is_touching: true,
             ..Sample::default()
         };
+
         let mut stroke = Stroke::new(&sample, options, mark);
         stroke.end = Point { x: to.0.into(), y: to.1.into() };
         stroke.update(options);

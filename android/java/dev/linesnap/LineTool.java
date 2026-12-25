@@ -20,18 +20,23 @@ import com.ratta.supernote.plugincommon.data.common.PenInfo;
 import java.util.List;
 
 /**
- * Draws lines in place of the note app while snapping is on: keeps the pen from writing and lets `Snapper`
- * follow it, then reports the line. Belongs to the main thread.
+ * Draws lines in place of the note app while snapping is on: keeps the pen from writing and lets
+ * `Snapper` follow it, then reports the line. Belongs to the main thread.
  */
 final class LineTool {
     private static final String NOTE_ACTIVITY = "NoteInsidePagesActivity";
     /** How often to check whether the note is still in front, in milliseconds. */
     private static final int WATCH_INTERVAL = 1000;
-    /** The same while something else is in front, to be done with `touchNote` before the pen comes. */
+    /**
+     * The same while something else is in front, to be done with `touchNote` before the pen comes.
+     */
     private static final int RETURN_INTERVAL = 250;
     /** How long to wait after an error, in milliseconds. */
     private static final int RETRY_INTERVAL = 5000;
-    /** When to call `touchNote` after the note came back, in milliseconds: it ignores that while it loads. */
+    /**
+     * When to call `touchNote` after the note came back, in milliseconds: it ignores that while it
+     * loads.
+     */
     private static final int[] TOUCH_TIMES = {100, 400, 800, 1300, 2000, 3000};
     /** A pen that was away for longer comes near anew, in milliseconds. */
     private static final int AWAY_TIME = 500;
@@ -171,7 +176,8 @@ final class LineTool {
 
     /** Runs on a thread of its own. */
     private void follow() {
-        // The note app is busy just when lines have to be repaired. Threads started from here get this too.
+        // The note app is busy just when lines have to be repaired. Threads started from here get
+        // this too.
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
         while (true) {
             try {
@@ -216,9 +222,10 @@ final class LineTool {
     }
 
     /**
-     * On the first touch of a pen after it came back, the note app allows the pen to write. That would leave a
-     * dot, and the note app would then draw only that anew, but not the line. So this is that touch, without any
-     * effect as it is cancelled. Nothing tells whether the note app noticed it, hence several of them.
+     * On the first touch of a pen after it came back, the note app allows the pen to write. That
+     * would leave a dot, and the note app would then draw only that anew, but not the line. So this
+     * is that touch, without any effect as it is cancelled. Nothing tells whether the note app
+     * noticed it, hence several of them.
      */
     private void touchNote() {
         if (!isUntouched || !Snapper.isOn(settings) || isBusy || !isNoteInFront()) {

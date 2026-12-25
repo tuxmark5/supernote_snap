@@ -231,8 +231,8 @@ final class Plugin {
     }
 
     /**
-     * The note app keeps what plugins add in memory only. When the host dies it opens the note again, which
-     * loses the lines unless the note was saved.
+     * The note app keeps what plugins add in memory only. When the host dies it opens the note
+     * again, which loses the lines unless the note was saved.
      */
     private void saveNote() throws Exception {
         long begin = System.nanoTime();

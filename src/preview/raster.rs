@@ -4,16 +4,25 @@ use crate::{Line, Point, Style, UNITS_PER_PIXEL, bars};
 
 /**************************************************************************************************/
 
-/// The least size of the dot at a point that was tapped, and by how much it is wider than a line; in pixels.
+/// The least size of the dot at a point that was tapped, and by how much it is wider than a line;
+/// in pixels.
 const DOT_RADIUS: f64 = 7.0;
 const DOT_MARGIN: f64 = 3.0;
 
 /**************************************************************************************************/
 
+/// The pixels of the dot at a point that was tapped.
+pub fn dot(at: Point, thickness: f64) -> Vec<(i32, i32)> {
+    let radius = DOT_RADIUS.max(thickness / UNITS_PER_PIXEL / 2.0 + DOT_MARGIN);
+    // Needs some direction.
+    fill([at, Point { x: at.x + 1e-3, ..at }], radius, true).collect()
+}
+
 /// The pixels of a line, as the note app draws it.
 pub fn line(line: Line, style: Style, thickness: f64) -> Vec<(i32, i32)> {
     let bars = bars(line, style, thickness);
     let is_solid = bars.is_empty();
+
     let bars = if is_solid {
         vec![(line, (thickness / UNITS_PER_PIXEL).max(1.0))]
     } else {
@@ -23,13 +32,6 @@ pub fn line(line: Line, style: Style, thickness: f64) -> Vec<(i32, i32)> {
     bars.into_iter()
         .flat_map(move |(line, thickness)| fill(line, thickness / 2.0, is_solid))
         .collect()
-}
-
-/// The pixels of the dot at a point that was tapped.
-pub fn dot(at: Point, thickness: f64) -> Vec<(i32, i32)> {
-    let radius = DOT_RADIUS.max(thickness / UNITS_PER_PIXEL / 2.0 + DOT_MARGIN);
-    // Needs some direction.
-    fill([at, Point { x: at.x + 1e-3, ..at }], radius, true).collect()
 }
 
 /**************************************************************************************************/
