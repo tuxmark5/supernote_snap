@@ -9,6 +9,8 @@ JS and as much as sensible in Rust.
   stroke becomes, `android.rs` has the native methods of `Snapper.java`.
 - `android/java/`: `Plugin.java` talks to the plugin host, `SnapModule.java` starts and stops it.
 - `android/stubs/`: signatures of the host's classes, only to compile against.
+- `android/installer/`: an app that `build.nu --install` puts on the tablet for a moment. It asks
+  `PluginSettingService` of the host to install the plugin, as the settings do.
 - `android/bundle.js`: React Native does not start without a bundle; this is the least it accepts.
 - `PluginConfig.json`: read by the tablet. Never change `pluginID`; raise `versionCode` and
   `versionName` (with `Cargo.toml`) for a release.
@@ -35,7 +37,7 @@ and hands itself to the host. Requests go to `HostCommonAPI`, what the JS API ca
 
 ## Checks
 
-`cargo fmt --check`, `cargo clippy --all-targets`, `cargo test`, then `scripts/build.nu`.
+`cargo fmt --check`, `cargo clippy --all-targets`, `cargo test`, then `scripts/build.nu --install`.
 
 - `cargo run --example grid template.png` prints the grid it finds.
 - `adb logcat -s line-snap` tells what happened to each stroke.

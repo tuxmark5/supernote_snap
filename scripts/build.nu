@@ -7,7 +7,8 @@ const API = 27
 const REACT = '0.79.2'
 
 def main [
-    --push (-p), # copy it to MyStyle on the tablet connected with adb
+    --install (-i), # install it on the tablet connected with adb
+    --push (-p), # only copy it to MyStyle on the tablet, to install by hand
 ] {
     cd $DIR
 
@@ -50,13 +51,54 @@ def main [
         --classpath $stubs
         --output $stage ...(glob ($classes | path join ** *.class)))
 
-    let unsigned = $out | path join unsigned.apk
-    let aligned = $out | path join aligned.apk
-    (^($tools | path join aapt2) link -o $unsigned -I $jar
-        --manifest android/AndroidManifest.xml
+    pack-apk $tools $platform android/AndroidManifest.xml $stage ($bundle | path join app.npk)
+
+    cp android/bundle.js ($bundle | path join supernote_snap.bundle)
+    cp PluginConfig.json assets/icon.png assets/icon_on.png $bundle
+
+    let plugin = $out | path join supernote_snap.snplg
+    do { cd $bundle; ^zip -qr $plugin . }
+    print $plugin
+
+    if $push or $install {
+        ^adb push $plugin /sdcard/MyStyle/
+    }
+
+    if $install {
+        let work = $out | path join installer
+        let installer = $work | path join installer.apk
+        mkdir ($work | path join stage)
+        (^javac --release 11 -encoding UTF-8 -classpath $jar -d ($work | path join classes)
+            ...(glob android/installer/java/**/*.java))
+        (^($tools | path join d8) --release --min-api $API --lib $jar
+            --output ($work | path join stage)
+            ...(glob ($work | path join classes ** *.class)))
+        (pack-apk $tools $platform android/installer/AndroidManifest.xml
+            ($work | path join stage) $installer)
+
+        # Only stays on the tablet for as long as it is needed.
+        ^adb install -r $installer
+        let result = (^adb shell am instrument -w
+            -e path /sdcard/MyStyle/supernote_snap.snplg
+            dev.plugininstaller/.Installer) | complete
+        ^adb uninstall dev.plugininstaller
+
+        if not ($result.stdout | str contains 'result=installed') {
+            error make { msg: $'the tablet did not install the plugin: ($result.stdout)' }
+        }
+    }
+}
+
+# Makes a signed APK out of a folder with classes.dex and the like.
+def pack-apk [tools: path, platform: path, manifest: path, stage: path, apk: path] {
+    let work = $stage | path dirname
+    let unsigned = $work | path join unsigned.apk
+    let aligned = $work | path join aligned.apk
+    (^($tools | path join aapt2) link -o $unsigned -I ($platform | path join android.jar)
+        --manifest $manifest
         --min-sdk-version $API
         --target-sdk-version ($platform | path basename | str replace 'android-' ''))
-    do { cd $stage; ^zip -qr $unsigned lib classes.dex }
+    do { cd $stage; ^zip -qr $unsigned . }
     ^($tools | path join zipalign) -f -P 16 4 $unsigned $aligned
 
     let keystore = '~/.android/debug.keystore' | path expand
@@ -67,16 +109,5 @@ def main [
             -keyalg RSA -keysize 2048 -validity 10000)
     }
     (^($tools | path join apksigner) sign --ks $keystore --ks-pass pass:android
-        --v4-signing-enabled false --out ($bundle | path join app.npk) $aligned)
-
-    cp android/bundle.js ($bundle | path join supernote_snap.bundle)
-    cp PluginConfig.json assets/icon.png assets/icon_on.png $bundle
-
-    let plugin = $out | path join supernote_snap.snplg
-    do { cd $bundle; ^zip -qr $plugin . }
-    print $plugin
-
-    if $push {
-        ^adb push $plugin /sdcard/MyStyle/
-    }
+        --v4-signing-enabled false --out $apk $aligned)
 }

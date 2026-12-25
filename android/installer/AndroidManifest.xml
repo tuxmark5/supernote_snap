@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.plugininstaller">
+    <queries>
+        <package android:name="com.ratta.supernote.pluginhost" />
+    </queries>
+    <application android:label="Plugin Installer" />
+    <instrumentation
+        android:name=".Installer"
+        android:targetPackage="dev.plugininstaller" />
+</manifest>
