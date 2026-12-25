@@ -51,6 +51,11 @@ const NOT_COVERED: u8 = u8::MAX;
 /// How often to report a pen that stays above the screen.
 const NEAR_INTERVAL: Duration = Duration::from_millis(200);
 
+/// How often to report a pen that just touched the screen, and for how long. The first time after the note was
+/// opened or came back, the note app answers that by allowing it to write, some 20 ms later.
+const TOUCH_INTERVAL: Duration = Duration::from_millis(20);
+const TOUCH_TIME: Duration = Duration::from_millis(300);
+
 /// How often to look at the settings while the pen is away.
 const TIMEOUT: Duration = Duration::from_millis(50);
 
@@ -78,7 +83,7 @@ type Erased = Vec<(i32, i32, u8)>;
 pub enum Event {
     Line(Finished),
 
-    /// The pen is about to touch the screen, so the note app has to be kept from writing: it allows that
+    /// The pen is about to touch the screen or just did, so the note app has to be kept from writing: it allows that
     /// again by itself, such as after a change of pens or pages.
     Near,
 }
@@ -234,7 +239,15 @@ impl Follower {
         }
 
         let is_above = samples.last().is_some_and(|sample| !sample.is_touching);
-        let is_near = is_above && now().saturating_sub(self.near) >= NEAR_INTERVAL;
+        let is_new = self.stroke.as_ref().is_some_and(|stroke| {
+            stroke.is_allowed && now().saturating_sub(stroke.begin) < TOUCH_TIME
+        });
+        let interval = if is_new {
+            TOUCH_INTERVAL
+        } else {
+            NEAR_INTERVAL
+        };
+        let is_near = (is_above || is_new) && now().saturating_sub(self.near) >= interval;
 
         if is_near {
             self.near = now();
@@ -522,6 +535,7 @@ impl Settling {
 
 struct Stroke {
     rotation: u32,
+    begin: Duration,
 
     /// Whether it began where lines may be drawn.
     is_allowed: bool,
@@ -554,6 +568,7 @@ impl Stroke {
 
         Self {
             rotation: options.rotation,
+            begin: now(),
             is_allowed: !is_on_toolbar && !options.is_busy && !sample.is_eraser,
             start,
             end: start,

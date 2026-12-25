@@ -46,7 +46,8 @@ and draws the snapped line into the ink layer of the display, both with `~/code/
   they touch the area, so it takes crossing lines along. Nor can plugins trigger undo.
 - Plugins cannot tell whether an eraser is selected (`getPenInfo` has the last pen), so dragging one draws.
 - The note app allows the pen again at times, such as after a change of pens or pages, hence `updateWritable`
-  whenever the pen comes near (`Event::Near`).
+  whenever the pen comes near (`Event::Near`). It also does so 20 ms into the first stroke after the note was
+  opened or came back (`isOnResumePenDown`), so the same is repeated while a stroke is new.
 - The preview is black for gray pens too: how gray ink is stored is not known.
 
 ### Fast lines
