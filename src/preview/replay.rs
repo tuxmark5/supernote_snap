@@ -10,6 +10,7 @@
 //!   drawn where it was erased.
 //! - 3: diagonal lines, which take snapping in any direction.
 //! - 4: two taps for each line, which take that setting.
+//! - 5: lines in each direction of the isometric template.
 
 use std::{ffi::CStr, thread, time::Duration};
 
@@ -72,7 +73,12 @@ impl Replay {
         let jump = (60.0 * along) as i32;
         let line = line as i32;
 
+        // Between its columns, and from there to where the line begins.
+        let column = 3 + line;
+        let isometric_y = 462 + 30 * (column % 2);
+
         let y = match self.pattern {
+            5 => isometric_y + ([240.0, 120.0, -120.0][line as usize % 3] * along) as i32,
             4 => 705 + 470 * (line % 2),
             _ => 705 + (470.0 * along) as i32,
         };
@@ -84,6 +90,7 @@ impl Replay {
             2 => 170 + 295 * (line / 4) + [0, 71 + jump, 59, 177][line as usize % 4],
             3 => 170 + 59 * line + (354.0 * along) as i32,
             4 => 170 + 59 * (line / 2),
+            5 => 52 * column + 4 + ([0.0, 208.0, 208.0][line as usize % 3] * along) as i32,
             _ => 170 + 59 * line,
         };
 

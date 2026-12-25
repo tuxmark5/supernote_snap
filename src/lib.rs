@@ -1,4 +1,4 @@
-//! Snaps strokes to the grid of the 5 mm template.
+//! Snaps strokes to the grid of the template: the 5 mm one, or an isometric one.
 
 /**************************************************************************************************/
 
@@ -15,6 +15,7 @@ mod rotation;
 mod settings;
 mod snap;
 mod style;
+mod template;
 
 /**************************************************************************************************/
 
@@ -26,6 +27,7 @@ pub use crate::{
     settings::Settings,
     snap::{connect, is_tap, snap},
     style::{Style, UNITS_PER_PIXEL, bars, draw},
+    template::Template,
 };
 
 /**************************************************************************************************/

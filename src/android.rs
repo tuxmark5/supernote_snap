@@ -10,7 +10,7 @@ use jni::{
 };
 
 use crate::{
-    Point, Rotation, Settings, Style, card, draw, icon,
+    Point, Rotation, Settings, Style, Template, card, draw, icon,
     panel::{self, Place, Pointer},
     preview::{self, Event, Finished, Options},
 };
@@ -36,6 +36,7 @@ pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
     _class: JClass<'local>,
     session: jint,
     settings: jint,
+    template: jint,
     thickness: jint,
     rotation: jint,
     is_toolbar_right: jboolean,
@@ -45,6 +46,7 @@ pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
 
     let options = settings.is_on().then(|| Options {
         settings,
+        template: to_template(template),
         thickness: thickness.into(),
         rotation: to_rotation(rotation),
         is_toolbar_right,
@@ -262,11 +264,22 @@ pub extern "system" fn Java_dev_linesnap_Snapper_tap<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_template<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    name: JString<'local>,
+) -> jint {
+    env.with_env(|env| -> Result<_> { Ok(Template::from_name(&name.try_to_string(env)?) as jint) })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_linesnap_Snapper_draw<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     line: JIntArray<'local>,
     settings: jint,
+    template: jint,
     thickness: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| -> Result<_> {
@@ -281,7 +294,10 @@ pub extern "system" fn Java_dev_linesnap_Snapper_draw<'local>(
         let [ax, ay, bx, by] = ends.map(f64::from);
         let line = [Point { x: ax, y: ay }, Point { x: bx, y: by }];
 
-        points(env, &draw(line, style, thickness.into()))
+        points(
+            env,
+            &draw(line, style, thickness.into(), to_template(template)),
+        )
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
@@ -307,5 +323,9 @@ fn to_int(settings: Settings) -> jint { settings.to_bits() as jint }
 fn to_rotation(quarters: jint) -> Rotation { Rotation::new(quarters.max(0) as u32) }
 
 fn to_settings(number: jint) -> Settings { Settings::from_bits(number as u32) }
+
+fn to_template(number: jint) -> Template {
+    Template::ALL.get(number as usize).copied().unwrap_or_default()
+}
 
 /**************************************************************************************************/

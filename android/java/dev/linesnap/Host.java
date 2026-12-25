@@ -5,6 +5,7 @@ import com.facebook.react.bridge.ReadableMap;
 import com.facebook.react.bridge.WritableMap;
 import com.ratta.supernote.plugincommon.data.common.PenInfo;
 import com.ratta.supernote.plugincommon.data.common.trail.Geometry;
+import com.ratta.supernote.plugincommon.data.note.NoteStyle;
 import com.ratta.supernote.plugincommon.error.PluginException;
 import com.ratta.supernote.plugincommon.response.PluginAPIResponse;
 import com.ratta.supernote.pluginlib.api.HostCommonAPI;
@@ -82,6 +83,18 @@ final class Host {
     PenInfo readPen() throws Exception {
         return (PenInfo) request("getPenInfo", callback ->
                 HostCommonAPI.getInstance().getPenInfo(app, callback));
+    }
+
+    /** The name of the template that the open page has. */
+    String readTemplate() throws Exception {
+        HostCommonAPI host = HostCommonAPI.getInstance();
+        String path = (String) request("getCurrentFilePath", callback ->
+                host.getCurrentFilePath(app, callback));
+        int page = ((Number) request("getCurrentPageNum", callback ->
+                host.getCurrentPageNum(app, callback))).intValue();
+        NoteStyle style = (NoteStyle) request("getNotePageTemplate", callback ->
+                host.getNotePageTemplate(app, path, page, callback));
+        return style.name == null ? "" : style.name;
     }
 
     /** Unlike the calls for elements, this one keeps the undo history. */

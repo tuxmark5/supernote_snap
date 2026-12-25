@@ -3,7 +3,7 @@ use std::time::Duration;
 use supernote_ink::{HEIGHT, Sample, WIDTH, now};
 
 use crate::{
-    Grid, Line, Point, Rotation, Settings, connect, is_tap,
+    Grid, Line, Point, Rotation, Settings, Template, connect, is_tap,
     preview::{Pixels, raster},
     snap,
 };
@@ -23,6 +23,9 @@ const MARK_TIME: Duration = Duration::from_secs(10);
 pub struct Options {
     pub settings: Settings,
 
+    /// Of the page that is open.
+    pub template: Template,
+
     /// In the units of the note.
     pub thickness: f64,
 
@@ -41,6 +44,7 @@ pub struct Mark {
     /// On the screen.
     point: Point,
 
+    template: Template,
     rotation: Rotation,
     begin: Duration,
 }
@@ -49,6 +53,7 @@ impl Mark {
     pub fn is_wanted(&self, options: Options) -> bool {
         options.settings.is_tapping
             && !options.is_busy
+            && options.template == self.template
             && options.rotation == self.rotation
             && now().saturating_sub(self.begin) < MARK_TIME
     }
@@ -72,6 +77,7 @@ pub struct Stroke {
     /// How long changes took to show.
     pub delays: Vec<Duration>,
 
+    template: Template,
     rotation: Rotation,
     begin: Duration,
 
@@ -105,6 +111,7 @@ impl Stroke {
         Self {
             pixels: Pixels::new(),
             delays: Vec::new(),
+            template: options.template,
             rotation: options.rotation,
             begin: now(),
             is_allowed: !is_on_toolbar && !options.is_busy && !sample.is_eraser,
@@ -133,6 +140,7 @@ impl Stroke {
         match self.shape? {
             Shape::Dot(point) if self.from.is_none() => Some(Mark {
                 point,
+                template: self.template,
                 rotation: self.rotation,
                 begin: now(),
             }),
@@ -147,6 +155,8 @@ impl Stroke {
 
     /// Snaps it again. Returns whether it looks different.
     pub fn update(&mut self, options: Options) -> bool {
+        // The page may have been turned just before.
+        self.template = options.template;
         self.shape = self.snap(options.settings);
         let drawn = self.shape.map(|shape| (shape, options));
 
@@ -165,7 +175,7 @@ impl Stroke {
         }
 
         let (width, height) = self.rotation.size();
-        let grid = Grid::new(width, height, settings.divisions)?;
+        let grid = Grid::new(self.template, width, height, settings.divisions)?;
 
         let line = match self.from {
             Some(from) => connect(from, self.end, &grid, settings.is_free),
@@ -180,7 +190,12 @@ impl Stroke {
     fn rasterize(&self, shape: Shape, options: Options) -> Pixels {
         let mut pixels = match shape {
             Shape::Dot(point) => raster::dot(point, options.thickness),
-            Shape::Line(line) => raster::line(line, options.settings.style, options.thickness),
+            Shape::Line(line) => raster::line(
+                line,
+                options.settings.style,
+                options.thickness,
+                options.template,
+            ),
         };
 
         for (x, y) in &mut pixels {
@@ -208,6 +223,7 @@ mod tests {
             is_tapping: false,
             style: Style::Solid,
         },
+        template: Template::Square,
         thickness: 400.0,
         rotation: Rotation::new(3),
         is_toolbar_right: false,
@@ -284,6 +300,39 @@ mod tests {
 
         let toolbar = stroke_after(mark, (60, 300), (60, 300), tapping);
         assert!(toolbar.line().is_none() && toolbar.mark().is_none());
+    }
+
+    #[test]
+    fn follows_the_template() {
+        let isometric = Options { template: Template::Isometric, ..OPTIONS };
+        let line = |to, options| {
+            stroke((943, 700), to, options).line().map(|line| line.map(|p| (p.x, p.y)))
+        };
+
+        let middle = (936.0, 702.0);
+        assert_eq!(
+            line((1140, 825), isometric),
+            Some([middle, (1144.0, 822.0)])
+        );
+        assert_eq!(
+            line((1140, 590), isometric),
+            Some([middle, (1144.0, 582.0)])
+        );
+        assert_eq!(line((730, 590), isometric), Some([middle, (728.0, 582.0)]));
+        assert_eq!(line((930, 950), isometric), Some([middle, (936.0, 942.0)]));
+        assert_eq!(line((1300, 700), isometric), None);
+
+        // The template is only known a moment later.
+        let mut late = stroke((943, 700), (930, 950), OPTIONS);
+        assert!(late.update(isometric));
+        assert_eq!(late.line().unwrap()[1], Point { x: 936.0, y: 942.0 });
+
+        let settings = Settings { is_tapping: true, ..OPTIONS.settings };
+        let tapping = Options { settings, ..isometric };
+        let mark = stroke((943, 700), (943, 700), tapping).mark().unwrap();
+        assert_eq!(mark.point, Point { x: 936.0, y: 702.0 });
+        assert!(mark.is_wanted(tapping));
+        assert!(!mark.is_wanted(Options { template: Template::Square, ..tapping }));
     }
 
     #[test]

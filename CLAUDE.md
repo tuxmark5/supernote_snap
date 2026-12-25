@@ -6,8 +6,8 @@ no JS and as much as sensible in Rust.
 ## Layout
 
 - `src/`: the Rust part.
-  - `grid.rs` has the positions of the 5 mm template, `snap.rs` decides what a stroke becomes,
-    `style.rs` makes the strokes of the other styles.
+  - `template.rs` has the kinds of templates, `grid.rs` their points and directions, `snap.rs`
+    decides what a stroke becomes, `style.rs` makes the strokes of the other styles.
   - `settings.rs` is what the user can choose, `panel.rs` the popover to choose it with, `icon.rs`
     the pictures on it and in the toolbar, all drawn with `canvas.rs`.
   - `preview/` shows the line while the pen draws: `session.rs` is what Java calls, `follower.rs`
@@ -34,6 +34,20 @@ no JS and as much as sensible in Rust.
 Java passes settings around as a single number and asks Rust what it needs to know (`Snapper.isOn`),
 so a new one only takes Rust: a field in `Settings` with its bits, a choice in `choices` of
 `panel.rs` with a picture in `icon.rs`, and whatever it changes in `snap.rs` or `stroke.rs`.
+
+## Templates
+
+`templates/isometric_5mm.py` draws the isometric ones; its cell is also in `ISOMETRIC_CELL` of
+`grid.rs`. The note app takes PNGs from `MyStyle`, unchanged if they are exactly as large as the
+page (1872x1404 for landscape ones).
+
+- Nothing tells about turned pages, so `LineTool.onNear` asks for the template whenever the pen
+  comes near and every 0.2 s while it stays (`Host.readTemplate`, 18 ms). A stroke that began before
+  the answer snaps anew.
+- Templates are known by name: `user_h_isometric_5mm_black` for that file on a landscape page. Any
+  other counts as the 5 mm grid.
+- Another one takes a variant of `Template` with its name and pitch, and its points and directions
+  in `grid.rs`.
 
 ## How it works
 

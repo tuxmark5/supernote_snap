@@ -31,8 +31,8 @@ final class Line {
     }
 
     /** A single element in any style, so that the eraser removes all of the line at once. */
-    Geometry toGeometry(int settings, PenInfo pen) {
-        int[] path = Snapper.draw(ends, settings, thickness(pen));
+    Geometry toGeometry(int settings, int template, PenInfo pen) {
+        int[] path = Snapper.draw(ends, settings, template, thickness(pen));
         Geometry geometry = new Geometry();
         geometry.setType("straightLine");
         geometry.setPenColor(pen.color);

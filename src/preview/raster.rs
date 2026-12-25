@@ -1,6 +1,6 @@
 //! Which pixels to fill.
 
-use crate::{Line, Point, Style, UNITS_PER_PIXEL, bars};
+use crate::{Line, Point, Style, Template, UNITS_PER_PIXEL, bars};
 
 /**************************************************************************************************/
 
@@ -19,8 +19,8 @@ pub fn dot(at: Point, thickness: f64) -> Vec<(i32, i32)> {
 }
 
 /// The pixels of a line, as the note app draws it.
-pub fn line(line: Line, style: Style, thickness: f64) -> Vec<(i32, i32)> {
-    let bars = bars(line, style, thickness);
+pub fn line(line: Line, style: Style, thickness: f64, template: Template) -> Vec<(i32, i32)> {
+    let bars = bars(line, style, thickness, template);
     let is_solid = bars.is_empty();
 
     let bars = if is_solid {
@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn solid_lines_are_as_thick_as_the_pen() {
         let line = [Point { x: 109.0, y: 112.0 }, Point { x: 168.0, y: 112.0 }];
-        let pixels = super::line(line, Style::Solid, 400.0);
+        let pixels = super::line(line, Style::Solid, 400.0, Template::Square);
         let rows: HashSet<_> = pixels.iter().map(|p| p.1).collect();
         assert_eq!(rows, HashSet::from([110, 111, 112, 113]));
         assert!(pixels.contains(&(107, 111)) && !pixels.contains(&(107, 110)));
@@ -105,7 +105,7 @@ mod tests {
                 })
                 .collect();
 
-            let pixels = line([a, b], Style::Solid, 400.0);
+            let pixels = line([a, b], Style::Solid, 400.0, Template::Square);
             assert_eq!(pixels.len(), expected.len());
             assert_eq!(HashSet::from_iter(pixels), expected);
         }
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn dashes_have_gaps() {
         let line = [Point { x: 109.0, y: 112.0 }, Point { x: 109.0, y: 230.0 }];
-        let pixels = super::line(line, Style::Dashed, 400.0);
+        let pixels = super::line(line, Style::Dashed, 400.0, Template::Square);
         let rows: HashSet<_> = pixels.iter().map(|p| p.1).collect();
         assert!(rows.contains(&112) && rows.contains(&229) && rows.len() < 100);
     }

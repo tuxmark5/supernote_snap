@@ -1,27 +1,27 @@
-use crate::{Grid, Line, Point};
+use crate::{
+    Grid, Line, Point,
+    grid::{closest, cross, dot},
+};
 
 /**************************************************************************************************/
 
-/// The steepest slope off an axis that still counts: about 17 degrees.
+/// The steepest slope off a direction of the grid that still counts: about 17 degrees.
 const MAX_SLOPE: f64 = 0.3;
 
-/// The shortest stroke that counts, relative to the distance between positions.
+/// The shortest stroke that counts, relative to the distance between points.
 const MIN_LENGTH: f64 = 0.6;
 
 /**************************************************************************************************/
 
 /// The line from a point of the grid to the one that `to` stands for, if that is another one.
-/// Unless lines are free, it goes along the axis that is closer.
+/// Unless lines are free, it goes in the direction of the grid that is closest.
 pub fn connect(from: Point, to: Point, grid: &Grid, is_free: bool) -> Option<Line> {
-    let mut end = grid.snap(to);
-
-    if !is_free {
-        if (to.x - from.x).abs() >= (to.y - from.y).abs() {
-            end.y = from.y;
-        } else {
-            end.x = from.x;
-        }
-    }
+    let end = if is_free {
+        grid.snap(to)
+    } else {
+        let (axis, _) = direction(from, to, grid)?;
+        snap_along(to, axis, &grid.line(from, axis))?
+    };
 
     (end != from).then_some([from, end])
 }
@@ -31,30 +31,29 @@ pub fn is_tap(a: Point, b: Point, grid: &Grid) -> bool {
     (b.x - a.x).hypot(b.y - a.y) < grid.pitch * MIN_LENGTH
 }
 
-/// The line between two points of the grid that a stroke from `a` to `b` stands for, if any. It is
-/// horizontal or vertical unless lines are free to go in any direction.
+/// The line between two points of the grid that a stroke from `a` to `b` stands for, if any. It
+/// goes in a direction of the grid unless lines are free.
 pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<Line> {
     if is_tap(a, b, grid) {
         return None;
     }
 
-    let (dx, dy) = (b.x - a.x, b.y - a.y);
-
-    let middle = Point {
-        x: (a.x + b.x) / 2.0,
-        y: (a.y + b.y) / 2.0,
-    };
-
     let line = if is_free {
         [a, b].map(|p| grid.snap(p))
-    } else if dy.abs() <= dx.abs() * MAX_SLOPE {
-        let y = grid.snap_y(middle.y);
-        [a, b].map(|p| Point { x: grid.snap_x(p.x), y })
-    } else if dx.abs() <= dy.abs() * MAX_SLOPE {
-        let x = grid.snap_x(middle.x);
-        [a, b].map(|p| Point { x, y: grid.snap_y(p.y) })
     } else {
-        return None;
+        let (axis, slope) = direction(a, b, grid)?;
+
+        if slope > MAX_SLOPE {
+            return None;
+        }
+
+        let middle = Point {
+            x: (a.x + b.x) / 2.0,
+            y: (a.y + b.y) / 2.0,
+        };
+
+        let points = grid.line(middle, axis);
+        [snap_along(a, axis, &points)?, snap_along(b, axis, &points)?]
     };
 
     (line[0] != line[1]).then_some(line)
@@ -62,33 +61,45 @@ pub fn snap(a: Point, b: Point, grid: &Grid, is_free: bool) -> Option<Line> {
 
 /**************************************************************************************************/
 
+/// The direction of the grid that is closest to the way from `a` to `b`, and the slope off it.
+fn direction(a: Point, b: Point, grid: &Grid) -> Option<(Point, f64)> {
+    let way = Point { x: b.x - a.x, y: b.y - a.y };
+
+    grid.axes
+        .iter()
+        .map(|&axis| (axis, cross(axis, way).abs() / dot(axis, way).abs()))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// Which of the points on a line is closest to `p`, only counting its direction.
+fn snap_along(p: Point, axis: Point, points: &[Point]) -> Option<Point> {
+    closest(points.iter(), |q| (dot(axis, q) - dot(axis, p)).abs())
+}
+
+/**************************************************************************************************/
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Template;
 
-    fn grid(divisions: u32) -> Grid {
-        let pitch = 59.0 / f64::from(divisions);
-        let positions: Vec<_> = (0..20 * divisions).map(|i| 22.0 + pitch * f64::from(i)).collect();
+    /// How far the first point of the template is from (22, 22), where these tests have it.
+    const SHIFT: (f64, f64) = (28.0, 31.0);
 
-        Grid {
-            columns: positions.clone(),
-            rows: positions,
-            pitch,
-        }
-    }
+    fn grid(divisions: u32) -> Grid { Grid::new(Template::Square, 1872, 1404, divisions).unwrap() }
+
+    fn point((x, y): (f64, f64)) -> Point { Point { x: x + SHIFT.0, y: y + SHIFT.1 } }
+
+    fn place(p: Point) -> (f64, f64) { (p.x - SHIFT.0, p.y - SHIFT.1) }
 
     fn snap(a: (f64, f64), b: (f64, f64), divisions: u32) -> Option<[(f64, f64); 2]> {
-        let point = |(x, y)| Point { x, y };
-
-        super::snap(point(a), point(b), &grid(divisions), false)
-            .map(|line| line.map(|p| (p.x, p.y)))
+        super::snap(point(a), point(b), &grid(divisions), false).map(|line| line.map(place))
     }
 
     #[test]
     fn joins_any_points_if_free() {
         let snap = |a: (f64, f64), b: (f64, f64)| {
-            let point = |(x, y)| Point { x, y };
-            super::snap(point(a), point(b), &grid(1), true).map(|line| line.map(|p| (p.x, p.y)))
+            super::snap(point(a), point(b), &grid(1), true).map(|line| line.map(place))
         };
 
         let down = snap((90.0, 130.0), (430.0, 250.0));
@@ -114,8 +125,8 @@ mod tests {
     #[test]
     fn connects_points() {
         let connect = |to: (f64, f64), is_free| {
-            let (from, to) = (Point { x: 81.0, y: 140.0 }, Point { x: to.0, y: to.1 });
-            super::connect(from, to, &grid(1), is_free).map(|line| (line[1].x, line[1].y))
+            super::connect(point((81.0, 140.0)), point(to), &grid(1), is_free)
+                .map(|line| place(line[1]))
         };
 
         assert_eq!(connect((430.0, 250.0), true), Some((435.0, 258.0)));

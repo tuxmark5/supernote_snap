@@ -9,6 +9,10 @@ import com.ratta.supernote.pluginlib.core.PluginAppAPI;
 public abstract class HostCommonAPI {
     public static HostCommonAPI getInstance() { throw new AssertionError(); }
     public abstract void getPenInfo(PluginAppAPI app, RequestHostCallback callback);
+    public abstract void getCurrentFilePath(PluginAppAPI app, RequestHostCallback callback);
+    public abstract void getCurrentPageNum(PluginAppAPI app, RequestHostCallback callback);
+    public abstract void getNotePageTemplate(PluginAppAPI app, String path, int page,
+            RequestHostCallback callback);
     public abstract void insertGeometry(PluginAppAPI app, ReadableMap geometry,
             RequestHostCallback callback);
     public abstract void saveCurrentNote(PluginAppAPI app, RequestHostCallback callback);

@@ -1,7 +1,7 @@
 # supernote_snap
 
-A plugin for the Supernote Nomad that draws straight lines between points of the 5 mm grid template.
-Written in Rust with a bit of Java, without React Native code.
+A plugin for the Supernote Nomad that draws straight lines between points of the 5 mm grid template,
+or of an isometric one. Written in Rust with a bit of Java, without React Native code.
 
 ## Use
 
@@ -30,12 +30,17 @@ While it is on, the pen draws lines only: a preview shows the line between the n
 grid, and lifting the pen adds it to the page, as one step to undo. Strokes that are too short, or
 (unless any direction is on) too far from horizontal and vertical, add nothing. The erasers do not
 work either: turn it off to erase or write. Dashes and dots keep their places on the grid whatever
-the width of the pen. The positions are those of the 5 mm template, whatever template the page has.
+the width of the pen. The positions are those of the 5 mm template, on pages with other templates
+too, except for the isometric ones.
 
 ## Isometric template
 
 `templates/` has templates for landscape pages: triangles with sides of 5 mm. Copy them to `MyStyle`
 on the tablet. `isometric_5mm_black.png` looks best there.
+
+On pages that have one of them, lines snap to it: upright or along its slanted lines, to the corners
+of the triangles, with the half grid also to the middles of their sides. Horizontal lines take *any
+direction*. The names have to stay, as that is how pages are recognized.
 
 ## Build
 

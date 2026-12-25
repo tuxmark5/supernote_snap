@@ -1,4 +1,4 @@
-use crate::{Line, Point, grid::PITCH};
+use crate::{Line, Point, Template};
 
 /**************************************************************************************************/
 
@@ -102,7 +102,7 @@ impl Turn {
 
 /// The bars that make up a line: where the middle of each begins and ends, and how thick they are.
 /// None if the line is solid.
-pub fn bars(line: Line, style: Style, thickness: f64) -> Vec<(Line, f64)> {
+pub fn bars(line: Line, style: Style, thickness: f64, template: Template) -> Vec<(Line, f64)> {
     let rows = rows(thickness);
     let (flat, turn) = Turn::new(line);
 
@@ -113,7 +113,7 @@ pub fn bars(line: Line, style: Style, thickness: f64) -> Vec<(Line, f64)> {
         0.0
     };
 
-    split(flat, style, rows)
+    split(flat, style, rows, template.pitch())
         .into_iter()
         .map(|bar| {
             let y = bar.top + rows / 2.0 - shift;
@@ -133,7 +133,7 @@ pub fn bars(line: Line, style: Style, thickness: f64) -> Vec<(Line, f64)> {
 /// The note app cannot leave gaps in a stroke, but the thinnest marker only leaves a faint line
 /// where it passes once. So it goes over the bars until they are black and crosses the gaps a
 /// single time.
-pub fn draw(line: Line, style: Style, thickness: f64) -> Vec<Point> {
+pub fn draw(line: Line, style: Style, thickness: f64, template: Template) -> Vec<Point> {
     if style == Style::Solid {
         return line.to_vec();
     }
@@ -143,7 +143,7 @@ pub fn draw(line: Line, style: Style, thickness: f64) -> Vec<Point> {
     let across = flat[0].y;
     let mut path = Vec::new();
 
-    for bar in split(flat, style, rows) {
+    for bar in split(flat, style, rows, template.pitch()) {
         // Enters and leaves in the middle, for the shortest way between bars.
         let middle = |x| Point { x, y: across.round() };
 
@@ -191,14 +191,15 @@ fn fill(bar: Bar, rows: usize, path: &mut Vec<Point>) {
 
 fn flip(p: Point) -> Point { Point { x: p.y, y: p.x } }
 
-/// The distance between dashes or dots, and where their middles are along a line.
+/// The distance between dashes or dots, and where their middles are along a line. Takes the
+/// distance that thin ones should have.
 ///
 /// There is one on each end of the line. As those are on the grid and the distance is a fraction of
 /// a cell, lines next to each other align, however thick. Those `too_thick` for the distance by
 /// some factor only have every second one, or fourth and so on.
-fn middles(length: f64, per_cell: f64, too_thick: f64) -> (f64, impl Iterator<Item = f64>) {
+fn middles(length: f64, distance: f64, too_thick: f64) -> (f64, impl Iterator<Item = f64>) {
     let halvings = too_thick.max(1.0).log2().ceil();
-    let wanted = PITCH / per_cell * halvings.exp2();
+    let wanted = distance * halvings.exp2();
     let count = (length / wanted).round().max(1.0);
     let period = length / count;
 
@@ -208,8 +209,8 @@ fn middles(length: f64, per_cell: f64, too_thick: f64) -> (f64, impl Iterator<It
 /// How many pixels thick to draw a bar.
 fn rows(thickness: f64) -> f64 { (thickness / UNITS_PER_PIXEL).round().max(2.0) }
 
-/// The bars of a line that is flat.
-fn split([a, b]: Line, style: Style, rows: f64) -> Vec<Bar> {
+/// The bars of a line that is flat. Takes the size of the cells of the grid.
+fn split([a, b]: Line, style: Style, rows: f64, cell: f64) -> Vec<Bar> {
     let (start, end) = (a.x.min(b.x), a.x.max(b.x));
     let length = end - start;
 
@@ -225,14 +226,15 @@ fn split([a, b]: Line, style: Style, rows: f64) -> Vec<Bar> {
         Style::Solid => Vec::new(),
 
         Style::Dashed => {
-            let (period, middles) = middles(length, DASHES_PER_CELL, rows / MAX_DASH_THICKNESS);
+            let (period, middles) =
+                middles(length, cell / DASHES_PER_CELL, rows / MAX_DASH_THICKNESS);
             let half = period * DASH_SHARE / 2.0;
             let clip = |at: f64| at.clamp(0.0, length);
             middles.map(|at| bar(clip(at - half), clip(at + half))).collect()
         }
 
         Style::Dotted => {
-            let (_, middles) = middles(length, DOTS_PER_CELL, rows / MAX_DOT_THICKNESS);
+            let (_, middles) = middles(length, cell / DOTS_PER_CELL, rows / MAX_DOT_THICKNESS);
 
             middles
                 .map(|at| bar(at - rows / 2.0, at - rows / 2.0))
@@ -290,7 +292,12 @@ mod tests {
     fn dashes_reach_both_ends_with_gaps_crossed_once() {
         for length in [30, 59, 118, 590, 1770] {
             for style in [Style::Dashed, Style::Dotted] {
-                let path = draw(horizontal(length as f64), style, THICKNESS);
+                let path = draw(
+                    horizontal(length as f64),
+                    style,
+                    THICKNESS,
+                    Template::Square,
+                );
                 let runs = runs(&path, length);
 
                 assert!(runs.len() >= 3, "{style:?} {length}: {runs:?}");
@@ -318,8 +325,8 @@ mod tests {
     #[test]
     fn thickness_does_not_move_dashes() {
         for style in [Style::Dashed, Style::Dotted] {
-            let [thin, thick, thicker] =
-                [300.0, 700.0, 1600.0].map(|t| filled(&draw(horizontal(590.0), style, t), 590));
+            let [thin, thick, thicker] = [300.0, 700.0, 1600.0]
+                .map(|t| filled(&draw(horizontal(590.0), style, t, Template::Square), 590));
 
             assert_eq!(thin.len(), thick.len());
             assert!(thin.iter().zip(&thick).all(|(a, b)| (a - b).abs() <= 3.0));
@@ -330,7 +337,12 @@ mod tests {
 
     #[test]
     fn double_line_is_symmetric_and_open() {
-        let path = draw(horizontal(590.0), Style::Double, THICKNESS);
+        let path = draw(
+            horizontal(590.0),
+            Style::Double,
+            THICKNESS,
+            Template::Square,
+        );
         let mut rows: Vec<_> = path.iter().map(|p| p.y as i32).collect();
         rows.dedup();
 
@@ -346,10 +358,10 @@ mod tests {
         let flat = [Point { x: 0.0, y: 0.0 }, Point { x: 295.0, y: 0.0 }];
 
         for style in [Style::Dashed, Style::Dotted, Style::Double] {
-            let path = draw([a, b], style, THICKNESS);
-            assert_eq!(draw([b, a], style, THICKNESS), path);
+            let path = draw([a, b], style, THICKNESS, Template::Square);
+            assert_eq!(draw([b, a], style, THICKNESS, Template::Square), path);
 
-            let expected = draw(flat, style, THICKNESS);
+            let expected = draw(flat, style, THICKNESS, Template::Square);
             assert_eq!(path.len(), expected.len());
 
             for (p, flat) in path.iter().zip(expected) {
@@ -358,8 +370,8 @@ mod tests {
                 assert!((along - flat.x).hypot(across - flat.y) < 1e-6);
             }
 
-            let count = bars([a, b], style, THICKNESS).len();
-            assert_eq!(count, bars(flat, style, THICKNESS).len());
+            let count = bars([a, b], style, THICKNESS, Template::Square).len();
+            assert_eq!(count, bars(flat, style, THICKNESS, Template::Square).len());
         }
     }
 
@@ -369,8 +381,25 @@ mod tests {
         let flip = |p: Point| Point { x: p.y, y: p.x };
 
         for style in [Style::Dashed, Style::Dotted, Style::Double] {
-            let flipped: Vec<_> = draw([a, b], style, THICKNESS).into_iter().map(flip).collect();
-            assert_eq!(draw([flip(b), flip(a)], style, THICKNESS), flipped);
+            let flipped: Vec<_> =
+                draw([a, b], style, THICKNESS, Template::Square).into_iter().map(flip).collect();
+            assert_eq!(
+                draw([flip(b), flip(a)], style, THICKNESS, Template::Square),
+                flipped
+            );
+        }
+    }
+
+    #[test]
+    fn dashes_fit_the_cells_of_the_template() {
+        for cells in [1, 5, 31] {
+            for (style, per_cell) in [(Style::Dashed, 2), (Style::Dotted, 4)] {
+                for template in Template::ALL {
+                    let line = horizontal(template.pitch() * f64::from(cells));
+                    let count = bars(line, style, THICKNESS, template).len();
+                    assert_eq!(count, cells as usize * per_cell + 1);
+                }
+            }
         }
     }
 }

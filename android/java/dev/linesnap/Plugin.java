@@ -31,6 +31,9 @@ final class Plugin {
     private final HandlerThread thread = new HandlerThread(TAG);
     private Handler worker;
     private final Runnable save = () -> run(this::saveNote);
+    private final Runnable readTemplate = () -> run(this::readTemplate);
+    /** The name of the template of the page, as last seen. */
+    private String template = "";
     /** What the user chose, for `Snapper`; off at first. */
     private volatile int settings;
     /** Drawn whenever the settings change, for the popover to open at once. */
@@ -65,8 +68,14 @@ final class Plugin {
             }
 
             @Override
-            public void onLine(Line line, PenInfo pen) {
-                post(() -> addLine(line, pen));
+            public void onNear() {
+                worker.removeCallbacks(readTemplate);
+                worker.post(readTemplate);
+            }
+
+            @Override
+            public void onLine(Line line, int template, PenInfo pen) {
+                post(() -> addLine(line, template, pen));
             }
 
             @Override
@@ -208,6 +217,7 @@ final class Plugin {
         if (Snapper.isOn(settings)) {
             // Otherwise the first line would not have the width of the pen.
             readPen();
+            readTemplate();
         }
         int allowed = settings;
         Point place = tapped;
@@ -223,11 +233,22 @@ final class Plugin {
         mainThread.post(() -> tool.setPen(pen));
     }
 
-    private void addLine(Line line, PenInfo pen) throws Exception {
+    private void readTemplate() throws Exception {
+        long begin = System.nanoTime();
+        String name = host.readTemplate();
+        if (!name.equals(template)) {
+            template = name;
+            Log.i(TAG, "template " + name + ", read in " + millis(begin));
+        }
+        int known = Snapper.template(name);
+        mainThread.post(() -> tool.setTemplate(known));
+    }
+
+    private void addLine(Line line, int template, PenInfo pen) throws Exception {
         long begin = System.nanoTime();
         boolean isAdded = false;
         try {
-            host.insert(line.toGeometry(settings, pen));
+            host.insert(line.toGeometry(settings, template, pen));
             isAdded = true;
         } finally {
             Snapper.added(line.id, isAdded);

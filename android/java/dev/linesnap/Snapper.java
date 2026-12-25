@@ -22,10 +22,10 @@ final class Snapper {
     static native int start();
 
     /**
-     * Lets the pen draw lines, or not if the settings are off. Takes the thickness in the units of
-     * notes and the rotation of the display. Busy means that the pen is needed for something else.
+     * Lets the pen draw lines, or not if the settings are off. Takes the template of the page, the
+     * thickness in the units of notes and the rotation of the display. Busy means that the pen is needed for something else.
      */
-    static native void set(int session, int settings, int thickness, int rotation,
+    static native void set(int session, int settings, int template, int thickness, int rotation,
             boolean isToolbarRight, boolean isBusy);
 
     /**
@@ -91,6 +91,9 @@ final class Snapper {
     /** The settings after a tap on the panel, or `NOTHING`. */
     static native int tap(float x, float y, int settings);
 
+    /** What lines snap to on a page whose template has that name, for `set` and `draw`. */
+    static native int template(String name);
+
     /** The path of a single thin stroke that draws such a line, or null if the style is solid. */
-    static native int[] draw(int[] line, int settings, int thickness);
+    static native int[] draw(int[] line, int settings, int template, int thickness);
 }

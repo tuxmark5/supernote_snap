@@ -38,6 +38,8 @@ final class LineTool {
      * loads.
      */
     private static final int[] TOUCH_TIMES = {100, 400, 800, 1300, 2000, 3000};
+    /** How often to ask for the template while the pen is near, in milliseconds. */
+    private static final int PAGE_INTERVAL = 200;
     /** A pen that was away for longer comes near anew, in milliseconds. */
     private static final int AWAY_TIME = 500;
 
@@ -45,8 +47,11 @@ final class LineTool {
         /** The pen touches the page; to call `setPen` in time. */
         void onStart();
 
+        /** The pen is close, maybe to another page than before; to call `setTemplate`. */
+        void onNear();
+
         /** Has to call `Snapper.added` afterwards. */
-        void onLine(Line line, PenInfo pen);
+        void onLine(Line line, int template, PenInfo pen);
 
         /** The screen turned, and the toolbar with it. */
         void onTurn();
@@ -85,6 +90,7 @@ final class LineTool {
     };
     private int rotation;
     private int settings = Snapper.OFF;
+    private int template;
     private boolean isBusy;
     private boolean isInNote;
     private boolean isToolbarRight;
@@ -92,6 +98,8 @@ final class LineTool {
     private boolean isUntouched;
     /** When the pen was last seen, in milliseconds. */
     private long penTime;
+    /** When the template was last asked for, in milliseconds. */
+    private long pageTime;
     private PenInfo pen = new PenInfo();
 
     LineTool(Context context, Listener listener) {
@@ -132,6 +140,14 @@ final class LineTool {
         update();
     }
 
+    /** Takes what `Snapper.template` returned for the open page. */
+    void setTemplate(int template) {
+        if (template != this.template) {
+            this.template = template;
+            update();
+        }
+    }
+
     /** Whether something else is open that takes the pen. */
     void setBusy(boolean isBusy) {
         this.isBusy = isBusy;
@@ -170,8 +186,8 @@ final class LineTool {
     }
 
     private void update() {
-        Snapper.set(session, isInNote ? settings : Snapper.OFF, Line.thickness(pen),
-                display.getRotation(), isToolbarRight, isBusy);
+        Snapper.set(session, isInNote ? settings : Snapper.OFF, template,
+                Line.thickness(pen), display.getRotation(), isToolbarRight, isBusy);
     }
 
     /** Runs on a thread of its own. */
@@ -210,6 +226,10 @@ final class LineTool {
         if (isNew) {
             touchNote();
         }
+        if (now - pageTime >= PAGE_INTERVAL) {
+            pageTime = now;
+            listener.onNear();
+        }
     }
 
     /** The note may just have come back. */
@@ -241,7 +261,7 @@ final class LineTool {
         Log.i(Plugin.TAG, "preview: " + line.timing);
         // The last check may be a second old.
         if (Snapper.isOn(settings) && isNoteInFront()) {
-            listener.onLine(line, pen);
+            listener.onLine(line, template, pen);
         } else {
             Snapper.added(line.id, false);
         }
