@@ -1,7 +1,7 @@
 //! The pictures on the panel and in the toolbar.
 
 use crate::{
-    Settings, Style,
+    Fill, Settings, Style,
     canvas::{BLACK, Canvas, Frame, WHITE},
 };
 
@@ -16,6 +16,7 @@ pub enum Picture {
     Grid(Settings),
     Style(Style),
     Taps,
+    Fill(Fill),
 }
 
 impl Picture {
@@ -29,6 +30,11 @@ impl Picture {
             }
 
             Self::Taps => draw_taps(canvas, frame),
+
+            Self::Fill(fill) => {
+                canvas.rect(frame, [3.0, 3.0, 42.0, 42.0], 5.0, BLACK);
+                draw_fill(canvas, frame, [6.0, 6.0, 36.0, 36.0], fill);
+            }
         }
     }
 }
@@ -38,17 +44,38 @@ impl Picture {
 /// The icon for the toolbar.
 pub fn icon(settings: Settings) -> Canvas {
     let mut canvas = Canvas::new(ICON, ICON);
+    let frame = Frame::default();
+
+    if let Some(fill) = settings.fill {
+        canvas.rect(frame, [1.0, 1.0, 46.0, 46.0], 6.0, BLACK);
+        canvas.rect(frame, [8.0, 8.0, 32.0, 32.0], 0.0, WHITE);
+        draw_fill(&mut canvas, frame, [11.0, 11.0, 26.0, 26.0], fill);
+        return canvas;
+    }
 
     let shown = Settings {
         is_free: settings.is_free && settings.is_on(),
         ..settings
     };
 
-    draw_grid(&mut canvas, Frame::default(), shown);
+    draw_grid(&mut canvas, frame, shown);
     canvas
 }
 
 /**************************************************************************************************/
+
+fn draw_fill(canvas: &mut Canvas, frame: Frame, bounds: [f64; 4], fill: Fill) {
+    canvas.rect(frame, bounds, 0.0, WHITE);
+
+    let count = match fill {
+        Fill::White => 0,
+        Fill::LightGray => 3,
+        Fill::DarkGray => 7,
+        Fill::Black => 16,
+    };
+
+    canvas.dither(frame, bounds, count);
+}
 
 /// A piece of the grid with a line on it, white on black if lines snap.
 fn draw_grid(canvas: &mut Canvas, frame: Frame, settings: Settings) {
@@ -186,9 +213,12 @@ mod tests {
             .flatten()
             .collect();
 
+        let fills = Fill::ALL.map(|fill| Settings { fill: Some(fill), ..Settings::default() });
+        all.extend(fills.map(|settings| icon(settings).to_argb()));
+
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), 17);
+        assert_eq!(all.len(), 21);
     }
 }
 

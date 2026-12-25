@@ -53,6 +53,9 @@ final class LineTool {
         /** Has to call `Snapper.added` afterwards. */
         void onLine(Line line, int template, PenInfo pen);
 
+        /** A tap on a place of the page to fill. */
+        void onFill(int x, int y, int template);
+
         /** The screen turned, and the toolbar with it. */
         void onTurn();
     }
@@ -203,6 +206,8 @@ final class LineTool {
                 }
                 if (result.length == 0) {
                     mainThread.post(this::onPenNear);
+                } else if (result.length == 2) {
+                    mainThread.post(() -> onFill(result[0], result[1]));
                 } else {
                     Line line = new Line(result);
                     mainThread.post(() -> onLine(line));
@@ -264,6 +269,12 @@ final class LineTool {
             listener.onLine(line, template, pen);
         } else {
             Snapper.added(line.id, false);
+        }
+    }
+
+    private void onFill(int x, int y) {
+        if (Snapper.isOn(settings) && isNoteInFront()) {
+            listener.onFill(x, y, template);
         }
     }
 

@@ -1,7 +1,7 @@
 //! The popover to choose settings with: what it shows, where it opens and what a tap on it does.
 
 use crate::{
-    Settings, Style,
+    Fill, Settings, Style,
     canvas::{BLACK, Canvas, Frame, WHITE},
     icon::{ICON, Picture},
 };
@@ -21,7 +21,7 @@ const CELL_HEIGHT: f64 = 150.0;
 const DOTS: usize = 48;
 
 const COLUMNS: usize = 5;
-const ROWS: usize = 2;
+const ROWS: usize = 3;
 
 /// How many columns there are for the grid. Those after them are switches that go with any grid.
 const GRIDS: usize = 3;
@@ -83,8 +83,8 @@ struct Choice {
 
 /**************************************************************************************************/
 
-/// The panel with a row for the grid and one for the style. Has space for the pointer at both
-/// sides.
+/// The panel with a row for the grid, one for the style and one for fills. Has space for the
+/// pointer at both sides.
 pub fn draw(settings: Settings) -> Canvas {
     let mut canvas = Canvas::new(WIDTH, HEIGHT);
     let whole = Frame::default();
@@ -96,7 +96,15 @@ pub fn draw(settings: Settings) -> Canvas {
 
     for i in 0..(CARD_WIDTH / 6.0) as usize - 1 {
         let x = MARGIN + 6.0 + i as f64 * 6.0;
-        canvas.rect(whole, [x, CELL_HEIGHT - 1.0, 2.0, 2.0], 0.0, BLACK);
+
+        for row in 1..ROWS {
+            canvas.rect(
+                whole,
+                [x, CELL_HEIGHT * row as f64 - 1.0, 2.0, 2.0],
+                0.0,
+                BLACK,
+            );
+        }
     }
 
     for i in 1..(CELL_HEIGHT / 6.0) as usize - 1 {
@@ -200,31 +208,32 @@ fn choices(settings: Settings) -> Vec<Choice> {
         Choice {
             row: 0,
             column,
-            is_current: divisions == settings.divisions,
-            settings: Settings { divisions, ..settings },
+            is_current: divisions == settings.divisions && settings.fill.is_none(),
+            settings: Settings { divisions, fill: None, ..settings },
             picture: Picture::Grid(Settings { divisions, ..Settings::default() }),
         }
     });
 
-    // What does not matter while nothing snaps turns that on.
+    // What does not matter while nothing snaps turns that on. All of it ends filling.
     let on = Settings {
         divisions: settings.divisions.max(1),
+        fill: None,
         ..settings
     };
 
-    let toggle = |is_set: bool| !is_set || !settings.is_on();
+    let toggle = |is_set: bool| !is_set || !settings.has_lines();
 
     let (is_free, is_tapping) = (toggle(settings.is_free), toggle(settings.is_tapping));
     let free = Settings { is_free: true, ..Settings::default() };
 
     let switches = [
         (
-            settings.is_free,
+            settings.is_free && settings.fill.is_none(),
             Settings { is_free, ..on },
             Picture::Grid(free),
         ),
         (
-            settings.is_tapping,
+            settings.is_tapping && settings.fill.is_none(),
             Settings { is_tapping, ..on },
             Picture::Taps,
         ),
@@ -245,12 +254,30 @@ fn choices(settings: Settings) -> Vec<Choice> {
     let styles = Style::ALL.into_iter().enumerate().map(|(column, style)| Choice {
         row: 1,
         column,
-        is_current: style == settings.style,
+        is_current: style == settings.style && settings.fill.is_none(),
         settings: Settings { style, ..on },
         picture: Picture::Style(style),
     });
 
-    grids.chain(switches).chain(styles).collect()
+    let fills = Fill::ALL.into_iter().enumerate().map(|(column, fill)| {
+        let is_current = settings.fill == Some(fill);
+
+        Choice {
+            row: 2,
+            column,
+            is_current,
+
+            // Another tap goes back to what was there before.
+            settings: Settings {
+                fill: (!is_current).then_some(fill),
+                ..settings
+            },
+
+            picture: Picture::Fill(fill),
+        }
+    });
+
+    grids.chain(switches).chain(styles).chain(fills).collect()
 }
 
 /**************************************************************************************************/
@@ -304,8 +331,30 @@ mod tests {
     }
 
     #[test]
+    fn fills_take_turns_with_lines() {
+        let lines = Settings { is_free: true, ..on(2, Style::Dashed) };
+        let gray = tap_cell(2, 1, lines).unwrap();
+        assert_eq!(gray, Settings { fill: Some(Fill::LightGray), ..lines });
+        assert!(gray.is_on() && !gray.has_lines());
+
+        let black = tap_cell(2, 3, gray).unwrap();
+        assert_eq!(black.fill, Some(Fill::Black));
+        assert_eq!(tap_cell(2, 3, black), Some(lines));
+
+        assert_eq!(tap_cell(1, 1, black), Some(lines));
+        assert_eq!(tap_cell(0, 2, black), Some(lines));
+        assert_eq!(tap_cell(0, 3, black), Some(lines));
+        assert!(!tap_cell(0, 0, black).unwrap().is_on());
+
+        let white = tap_cell(2, 0, Settings::default()).unwrap();
+        assert!(white.is_on());
+        assert_eq!(tap_cell(2, 0, white), Some(Settings::default()));
+    }
+
+    #[test]
     fn misses_do_nothing() {
-        assert_eq!(tap_cell(2, 3, Settings::default()), None);
+        assert_eq!(tap_cell(2, 4, Settings::default()), None);
+        assert_eq!(tap_cell(3, 0, Settings::default()), None);
         assert_eq!(tap(1.0, 50.0, Settings::default()), None);
         assert_eq!(tap(-5.0, -5.0, Settings::default()), None);
         assert_eq!(tap(WIDTH as f64 + 9.0, 50.0, Settings::default()), None);
@@ -314,11 +363,11 @@ mod tests {
     #[test]
     fn opens_next_to_the_button() {
         let left = place(48.0, 700.0, 1872.0, 1404.0);
-        assert_eq!((left.left, left.top), (113.0, 550.0));
-        assert_eq!(left.pointer, Pointer { is_right: false, y: 150.0 });
+        assert_eq!((left.left, left.top), (113.0, 475.0));
+        assert_eq!(left.pointer, Pointer { is_right: false, y: 225.0 });
 
         let low = place(48.0, 1252.0, 1872.0, 1404.0);
-        assert_eq!((low.top, low.pointer.y), (1080.0, 172.0));
+        assert_eq!((low.top, low.pointer.y), (930.0, 322.0));
 
         let right = place(1830.0, 10.0, 1872.0, 1404.0);
         assert_eq!(right.left + WIDTH as f64, 1872.0 - 113.0);

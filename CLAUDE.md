@@ -8,6 +8,7 @@ no JS and as much as sensible in Rust.
 - `src/`: the Rust part.
   - `template.rs` has the kinds of templates, `grid.rs` their points and directions, `snap.rs`
     decides what a stroke becomes, `style.rs` makes the strokes of the other styles.
+  - `fill.rs` has the shades to fill shapes with, `region.rs` tells whether a shape is closed.
   - `settings.rs` is what the user can choose, `panel.rs` the popover to choose it with, `icon.rs`
     the pictures on it and in the toolbar, all drawn with `canvas.rs`.
   - `preview/` shows the line while the pen draws: `session.rs` is what Java calls, `follower.rs`
@@ -34,6 +35,19 @@ no JS and as much as sensible in Rust.
 Java passes settings around as a single number and asks Rust what it needs to know (`Snapper.isOn`),
 so a new one only takes Rust: a field in `Settings` with its bits, a choice in `choices` of
 `panel.rs` with a picture in `icon.rs`, and whatever it changes in `snap.rs` or `stroke.rs`.
+
+## Fills
+
+`Host.fill` has the note app do it (`fillRegionByPoint`): 20-30 ms, exactly up to the lines, one
+step to undo, ignoring the template. Outside of closed shapes it fills the whole page, and plugins
+cannot undo that.
+
+- Hence `region.rs` looks first, at the page in the memory of the display (40-75 ms). It leaves out
+  the pixels that the lines of the template have (`Template::has_line`) and closes gaps of up to
+  some 16 pixels, as those of dashed lines only have a faint line right on the template's. A shape
+  that is open by less than that still floods the page.
+- `replay.rs` has patterns that draw shapes and tap into them.
+- Plugins are kept from reading the fill back, and `generateLayerPreviewImage` takes 0.8 s.
 
 ## Templates
 

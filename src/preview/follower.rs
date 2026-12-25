@@ -3,7 +3,7 @@ use std::{io::Result, time::Duration};
 use supernote_ink::{Sample, now};
 
 use crate::{
-    Line,
+    Line, Point,
     preview::{Input, Mark, Options, Overlay, Pixels, Stroke},
 };
 
@@ -30,6 +30,9 @@ const TOUCH_TIME: Duration = Duration::from_millis(300);
 #[derive(Clone, Debug)]
 pub enum Event {
     Line(Finished),
+
+    /// A tap on something to fill.
+    Fill(Point),
 
     /// The pen is about to touch the screen or just did, so the note app has to be kept from
     /// writing: it allows that again by itself, such as after a change of pens or pages.
@@ -109,14 +112,14 @@ impl Follower {
         }
 
         if let Some(finished) = finished {
-            return Ok(Some(Event::Line(finished)));
+            return Ok(Some(finished));
         }
 
         Ok(self.is_near(&samples).then_some(Event::Near))
     }
 
-    /// Moves the stroke along. Returns the line once the pen was lifted.
-    fn follow(&mut self, samples: &[Sample], options: Options) -> Option<Finished> {
+    /// Moves the stroke along. Returns what it was once the pen was lifted.
+    fn follow(&mut self, samples: &[Sample], options: Options) -> Option<Event> {
         let mut finished = None;
 
         for sample in samples {
@@ -132,7 +135,7 @@ impl Follower {
         finished
     }
 
-    fn finish(&mut self, mut stroke: Stroke, options: Options) -> Option<Finished> {
+    fn finish(&mut self, mut stroke: Stroke, options: Options) -> Option<Event> {
         stroke.update(options);
         self.mark = stroke.mark();
         let line = stroke.line();
@@ -141,17 +144,22 @@ impl Follower {
             stroke.pixels.clear();
         }
 
+        let filling = stroke.filling(options.settings);
         self.overlay.show(stroke.pixels);
+
+        if let Some(point) = filling {
+            return Some(Event::Fill(point));
+        }
 
         let line = line?;
         self.count = self.count.wrapping_add(1);
         self.overlay.keep(self.count);
 
-        Some(Finished {
+        Some(Event::Line(Finished {
             id: self.count,
             line,
             delays: stroke.delays,
-        })
+        }))
     }
 
     /// Whether to report that the pen is close.

@@ -7,7 +7,7 @@ package dev.linesnap;
 final class Snapper {
     /** The settings to begin with, with everything off. */
     static final int OFF = 0;
-    /** What `tap` returns if it hit nothing. */
+    /** What `tap` returns if it hit nothing, and `shade` if nothing is to be filled. */
     static final int NOTHING = -1;
     /** The width and height of `icon`. */
     static final int ICON_SIZE = 48;
@@ -32,7 +32,8 @@ final class Snapper {
      * Waits until the pen has drawn a line, showing it meanwhile. Returns what `Line` takes: a
      * number for `added`, the ends as x, y, x, y, then how long changes took to show, in
      * microseconds: the median, the most, and how many there were. Or nothing at all when the pen
-     * comes close, for the note app to be kept from writing. Null once the session is over; throws
+     * comes close, for the note app to be kept from writing. Only x and y are a tap on something to
+     * fill. Null once the session is over; throws
      * if the pen or the display are not available.
      */
     static native int[] nextEvent(int session);
@@ -45,7 +46,16 @@ final class Snapper {
     /** For the log. */
     static native String describe(int settings);
 
-    /** Whether strokes become lines. */
+    /** What to fill with, as a color of the note app, or `NOTHING`. */
+    static native int shade(int settings);
+
+    /**
+     * Whether something is drawn all around a point of the screen. The note app would fill all of
+     * the page otherwise. Takes 0.05 s or so.
+     */
+    static native boolean isClosed(int x, int y, int template, int rotation);
+
+    /** Whether the pen draws lines or fills shapes, rather than write. */
     static native boolean isOn(int settings);
 
     /** The same settings, but off. */

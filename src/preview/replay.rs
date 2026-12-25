@@ -11,6 +11,8 @@
 //! - 3: diagonal lines, which take snapping in any direction.
 //! - 4: two taps for each line, which take that setting.
 //! - 5: lines in each direction of the isometric template.
+//! - 6: the sides of up to four shapes on it, one after the other.
+//! - 7: taps into those and, last, next to them. That takes something to fill with.
 
 use std::{ffi::CStr, thread, time::Duration};
 
@@ -77,7 +79,21 @@ impl Replay {
         let column = 3 + line;
         let isometric_y = 462 + 30 * (column % 2);
 
+        // The shapes: their left corner, and the way to each of the others.
+        let left = 208 + 416 * (line / 4);
+        let corner = |n: i32| [(0, 0), (156, -90), (312, 0), (156, 90)][n as usize % 4];
+        let (from, to) = (corner(line), corner(line + 1));
+        let between = |from: i32, to: i32| from + (f64::from(to - from) * along) as i32;
+
         let y = match self.pattern {
+            6 => 705 + between(from.1, to.1),
+            7 => {
+                if line < 4 {
+                    712
+                } else {
+                    1100
+                }
+            }
             5 => isometric_y + ([240.0, 120.0, -120.0][line as usize % 3] * along) as i32,
             4 => 705 + 470 * (line % 2),
             _ => 705 + (470.0 * along) as i32,
@@ -90,6 +106,8 @@ impl Replay {
             2 => 170 + 295 * (line / 4) + [0, 71 + jump, 59, 177][line as usize % 4],
             3 => 170 + 59 * line + (354.0 * along) as i32,
             4 => 170 + 59 * (line / 2),
+            6 => left + 4 + between(from.0, to.0),
+            7 => 208 + 416 * line.min(3) + 165,
             5 => 52 * column + 4 + ([0.0, 208.0, 208.0][line as usize % 3] * along) as i32,
             _ => 170 + 59 * line,
         };

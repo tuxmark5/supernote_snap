@@ -13,6 +13,7 @@ use crate::{
     Point, Rotation, Settings, Style, Template, card, draw, icon,
     panel::{self, Place, Pointer},
     preview::{self, Event, Finished, Options},
+    region,
 };
 
 /**************************************************************************************************/
@@ -68,6 +69,7 @@ pub extern "system" fn Java_dev_linesnap_Snapper_nextEvent<'local>(
 
         let Finished { id, line, mut delays } = match event {
             Some(Event::Line(finished)) => finished,
+            Some(Event::Fill(at)) => return ints(env, &[at.x as jint, at.y as jint]),
             Some(Event::Near) => return ints(env, &[]),
             None => return Ok(JIntArray::default()),
         };
@@ -114,6 +116,30 @@ pub extern "system" fn Java_dev_linesnap_Snapper_describe<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_shade<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    settings: jint,
+) -> jint {
+    to_settings(settings).fill.map_or(NOTHING, |fill| fill.shade().into())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_isClosed<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    x: jint,
+    y: jint,
+    template: jint,
+    rotation: jint,
+) -> jboolean {
+    let at = Point { x: x.into(), y: y.into() };
+
+    // Without the display, a fill can still be undone.
+    region::is_closed(at, to_template(template), to_rotation(rotation)).unwrap_or(true)
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_linesnap_Snapper_isOn<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,
@@ -128,7 +154,11 @@ pub extern "system" fn Java_dev_linesnap_Snapper_turnOff<'local>(
     _class: JClass<'local>,
     settings: jint,
 ) -> jint {
-    to_int(Settings { divisions: 0, ..to_settings(settings) })
+    to_int(Settings {
+        divisions: 0,
+        fill: None,
+        ..to_settings(settings)
+    })
 }
 
 #[unsafe(no_mangle)]

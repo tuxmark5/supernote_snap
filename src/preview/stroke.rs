@@ -13,6 +13,9 @@ use crate::{
 /// The width of the toolbar at a side of the screen, in pixels.
 const TOOLBAR: f64 = 100.0;
 
+/// The longest stroke that still counts as a tap to fill something, in pixels.
+const MAX_TAP: f64 = 35.0;
+
 /// How long the first point of a line waits for the second.
 const MARK_TIME: Duration = Duration::from_secs(10);
 
@@ -52,6 +55,7 @@ pub struct Mark {
 impl Mark {
     pub fn is_wanted(&self, options: Options) -> bool {
         options.settings.is_tapping
+            && options.settings.has_lines()
             && !options.is_busy
             && options.template == self.template
             && options.rotation == self.rotation
@@ -149,6 +153,13 @@ impl Stroke {
         }
     }
 
+    /// Where to fill the page, if the stroke was a tap and meant for that.
+    pub fn filling(&self, settings: Settings) -> Option<Point> {
+        let (dx, dy) = (self.end.x - self.start.x, self.end.y - self.start.y);
+        let is_tap = dx.hypot(dy) <= MAX_TAP;
+        (settings.fill.is_some() && self.is_allowed && is_tap).then_some(self.start)
+    }
+
     pub fn move_to(&mut self, sample: &Sample) {
         self.end = self.rotation.to_screen(sample.x, sample.y);
     }
@@ -170,7 +181,7 @@ impl Stroke {
     }
 
     fn snap(&self, settings: Settings) -> Option<Shape> {
-        if !self.is_allowed {
+        if !self.is_allowed || !settings.has_lines() {
             return None;
         }
 
@@ -214,7 +225,7 @@ impl Stroke {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Style;
+    use crate::{Fill, Style};
 
     const OPTIONS: Options = Options {
         settings: Settings {
@@ -222,6 +233,7 @@ mod tests {
             is_free: false,
             is_tapping: false,
             style: Style::Solid,
+            fill: None,
         },
         template: Template::Square,
         thickness: 400.0,
@@ -300,6 +312,31 @@ mod tests {
 
         let toolbar = stroke_after(mark, (60, 300), (60, 300), tapping);
         assert!(toolbar.line().is_none() && toolbar.mark().is_none());
+    }
+
+    #[test]
+    fn taps_fill_instead() {
+        let settings = Settings {
+            fill: Some(Fill::Black),
+            is_tapping: true,
+            ..OPTIONS.settings
+        };
+
+        let filling = Options { settings, ..OPTIONS };
+        let fill = |from, to, options: Options| stroke(from, to, options).filling(options.settings);
+
+        let tap = stroke((230, 300), (233, 302), filling);
+        assert_eq!(tap.filling(settings), Some(Point { x: 230.0, y: 300.0 }));
+        assert!(tap.mark().is_none() && tap.line().is_none() && tap.pixels.is_empty());
+
+        assert_eq!(fill((230, 300), (700, 310), filling), None);
+        assert!(stroke((230, 300), (700, 310), filling).line().is_none());
+        assert_eq!(fill((230, 300), (230, 300), OPTIONS), None);
+        assert_eq!(fill((60, 300), (60, 300), filling), None);
+        assert_eq!(
+            fill((230, 300), (230, 300), Options { is_busy: true, ..filling }),
+            None
+        );
     }
 
     #[test]

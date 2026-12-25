@@ -1,5 +1,6 @@
 package dev.linesnap;
 
+import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReadableMap;
 import com.facebook.react.bridge.WritableMap;
@@ -102,6 +103,15 @@ final class Host {
         WritableMap map = ConvertUtils.geometry2Map(geometry);
         request("insertGeometry", callback ->
                 HostCommonAPI.getInstance().insertGeometry(app, map, callback));
+    }
+
+    /** Fills what is drawn around a point, as one step to undo. False if that is not possible. */
+    boolean fill(int x, int y, int color) throws Exception {
+        WritableMap point = Arguments.createMap();
+        point.putInt("x", x);
+        point.putInt("y", y);
+        return (Boolean) request("fillRegionByPoint", callback ->
+                HostCommonAPI.getInstance().fillRegionByPoint(app, point, color, callback));
     }
 
     void saveNote() throws Exception {

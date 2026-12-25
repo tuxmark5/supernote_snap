@@ -8,9 +8,11 @@ pub mod preview;
 mod android;
 mod canvas;
 mod card;
+mod fill;
 mod geometry;
 mod grid;
 mod icon;
+mod region;
 mod rotation;
 mod settings;
 mod snap;
@@ -20,6 +22,7 @@ mod template;
 /**************************************************************************************************/
 
 pub use crate::{
+    fill::Fill,
     geometry::{Line, Point},
     grid::Grid,
     icon::{ICON, icon},

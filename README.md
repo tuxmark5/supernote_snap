@@ -19,19 +19,24 @@ Right of those are two switches that go with either grid:
   seconds, or with a second tap on it. The line shows while the pen still touches the second point,
   and follows it. Dragging works as well.
 
-The lower row has the style of the lines: solid, dashed, dotted or double. Lines of any style are a
+The middle row has the style of the lines: solid, dashed, dotted or double. Lines of any style are a
 single element, so the eraser for whole strokes removes them with one touch. Up close, a faint thin
 line shows in the gaps, unless a line of the template covers it.
+
+The lower row fills shapes, with white, light gray, dark gray or black: tap inside one with the pen.
+That is one step to undo. Anything drawn all around counts, whatever the style of its lines, and a
+tap with another shade changes it. Taps outside of closed shapes do nothing. No lines are drawn
+meanwhile; choosing something in the other rows, or the same shade again, goes back to them.
 
 It starts out under *Plugins*: to have it on the toolbar itself, add it there with *Customize
 Toolbar*.
 
-While it is on, the pen draws lines only: a preview shows the line between the nearest points of the
-grid, and lifting the pen adds it to the page, as one step to undo. Strokes that are too short, or
-(unless any direction is on) too far from horizontal and vertical, add nothing. The erasers do not
-work either: turn it off to erase or write. Dashes and dots keep their places on the grid whatever
-the width of the pen. The positions are those of the 5 mm template, on pages with other templates
-too, except for the isometric ones.
+While the grid is on, the pen draws lines only: a preview shows the line between the nearest points
+of the grid, and lifting the pen adds it to the page, as one step to undo. Strokes that are too
+short, or (unless any direction is on) too far from horizontal and vertical, add nothing. The
+erasers do not work either: turn it off to erase or write. Dashes and dots keep their places on the
+grid whatever the width of the pen. The positions are those of the 5 mm template, on pages with
+other templates too, except for the isometric ones.
 
 ## Isometric template
 

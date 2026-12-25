@@ -79,6 +79,11 @@ final class Plugin {
             }
 
             @Override
+            public void onFill(int x, int y, int template) {
+                post(() -> fill(x, y, template));
+            }
+
+            @Override
             public void onTurn() {
                 closePopover();
             }
@@ -256,6 +261,28 @@ final class Plugin {
         Log.i(TAG, "added " + Arrays.toString(line.ends) + " in " + millis(begin) + ": "
                 + Snapper.describe(settings) + ", pen " + pen.type + ", color " + pen.color
                 + ", width " + pen.width);
+        onChanged();
+    }
+
+    private void fill(int x, int y, int template) throws Exception {
+        int color = Snapper.shade(settings);
+        if (color == Snapper.NOTHING) {
+            return;
+        }
+        long begin = System.nanoTime();
+        boolean isClosed = Snapper.isClosed(x, y, template, display.getRotation());
+        String checked = millis(begin);
+        boolean isFilled = isClosed && host.fill(x, y, color);
+        Log.i(TAG, "fill at " + x + ", " + y + " with " + color + ": closed " + isClosed
+                + ", filled " + isFilled + ", checked in " + checked + ", all in "
+                + millis(begin));
+        if (isFilled) {
+            onChanged();
+        }
+    }
+
+    /** The note has something new from here. */
+    private void onChanged() {
         mainThread.post(tool::updateWritable);
         worker.removeCallbacks(save);
         worker.postDelayed(save, SAVE_DELAY);

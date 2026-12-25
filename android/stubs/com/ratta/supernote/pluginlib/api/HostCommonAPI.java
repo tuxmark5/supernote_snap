@@ -13,6 +13,8 @@ public abstract class HostCommonAPI {
     public abstract void getCurrentPageNum(PluginAppAPI app, RequestHostCallback callback);
     public abstract void getNotePageTemplate(PluginAppAPI app, String path, int page,
             RequestHostCallback callback);
+    public abstract void fillRegionByPoint(PluginAppAPI app, ReadableMap point, int color,
+            RequestHostCallback callback);
     public abstract void insertGeometry(PluginAppAPI app, ReadableMap geometry,
             RequestHostCallback callback);
     public abstract void saveCurrentNote(PluginAppAPI app, RequestHostCallback callback);

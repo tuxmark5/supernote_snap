@@ -1,3 +1,6 @@
+/// In which order the pixels of a square get black as it gets darker.
+const DITHER: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
 /// How finely to divide pixels in each direction, for smooth edges.
 const SAMPLES: usize = 4;
 
@@ -48,6 +51,21 @@ impl Canvas {
     pub fn circle(&mut self, frame: Frame, [x, y]: [f64; 2], radius: f64, shade: u8) {
         let bounds = [x - radius, y - radius, radius * 2.0, radius * 2.0];
         self.rect(frame, bounds, radius, shade);
+    }
+
+    /// Makes that many of 16 pixels of a rectangle black, as the ink has no gray.
+    pub fn dither(&mut self, frame: Frame, [x, y, width, height]: [f64; 4], count: u32) {
+        let end = |at: f64| at.round() as usize;
+        let (rows, columns) = (
+            end(frame.y + y)..end(frame.y + y + height),
+            end(frame.x + x)..end(frame.x + x + width),
+        );
+
+        for (row, column) in rows.flat_map(|row| columns.clone().map(move |column| (row, column))) {
+            if DITHER[row % 4][column % 4] < count {
+                self.pixels[row * self.width + column] = (f64::from(BLACK), 1.0);
+            }
+        }
     }
 
     /// Fills a rectangle whose corners are rounded by `radius`.
