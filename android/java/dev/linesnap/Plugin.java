@@ -1,10 +1,13 @@
 package dev.linesnap;
 
+import android.graphics.Bitmap;
 import android.graphics.Point;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.util.Log;
 import android.util.SizeF;
+import android.view.MotionEvent;
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.PromiseImpl;
 import com.facebook.react.bridge.ReactApplicationContext;
@@ -26,6 +29,7 @@ import com.ratta.supernote.pluginlib.callback.RequestHostCallback;
 import com.ratta.supernote.pluginlib.core.PluginAppAPI;
 import com.ratta.supernote.pluginlib.modules.PluginModule;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -45,10 +49,18 @@ final class Plugin {
         "plugin.permission.FILE:READ", "plugin.permission.FILE:WRITE"
     };
     private static final int BUTTON = 100;
+    /** The files that the button is registered with in turn; see `showButton`. */
+    private static final String[] BUTTON_ICONS = {"icon.png", "icon_2.png"};
+    private static final int SOLID = 0;
     private static final int SIDE_BUTTON = 1;
     private static final int STROKE = 0;
     private static final int GEOMETRY = 700;
     private static final int MIN_PEN_WIDTH = 100;
+    private static final int MARKER = 11;
+    /** The thickness of the marker that `Snapper.draw` counts on. */
+    private static final int MARKER_WIDTH = 100;
+    /** Coordinates in pixels of the page. */
+    private static final int PIXELS = 1;
     /** How long to wait for another stroke before saving, in milliseconds. */
     private static final int SAVE_DELAY = 2000;
 
@@ -59,30 +71,15 @@ final class Plugin {
     private Handler handler;
 
     private final Runnable save = () -> run(this::saveNote);
-    private Mode mode = Mode.OFF;
-
-    /** What the button goes through. */
-    private enum Mode {
-        OFF("icon_off.png", "icon.png", 0),
-        GRID("icon_grid.png", "icon_2.png", 1),
-        HALF_GRID("icon_half.png", "icon_3.png", 2);
-
-        final String icon;
-        /** The file that the button is registered with in this mode; see `showButton`. */
-        final String buttonIcon;
-        /** Into how many parts to divide the cells of the grid. */
-        final int divisions;
-
-        Mode(String icon, String buttonIcon, int divisions) {
-            this.icon = icon;
-            this.buttonIcon = buttonIcon;
-            this.divisions = divisions;
-        }
-
-        Mode next() {
-            return values()[(ordinal() + 1) % values().length];
-        }
-    }
+    /** The settings as `Snapper` takes them. */
+    private int divisions;
+    private int style = SOLID;
+    private int buttonIcon;
+    /** Where the screen was last touched: button events do not say where the button is. */
+    private volatile Point touch;
+    /** Belongs to the main thread, unlike everything else. */
+    private final Handler mainThread = new Handler(Looper.getMainLooper());
+    private Popover popover;
 
     private interface Task {
         void run() throws Throwable;
@@ -117,13 +114,17 @@ final class Plugin {
         post(() -> {
             app.reportSdkVersion(SDK_VERSION);
             app.onMounted();
+            // Twice, as the toolbar may still have either of the paths from before a restart.
+            showButton();
             showButton();
             HostCommonAPI.getInstance().registerPenUpListener(app, 1, "event_pen_up", 1);
+            HostCommonAPI.getInstance().registerPenUpListener(app, 2, "motion_event", 1);
             Log.i(TAG, "started without JS");
         });
     }
 
     void stop() {
+        mainThread.post(this::closePopover);
         thread.quitSafely();
     }
 
@@ -140,22 +141,27 @@ final class Plugin {
     }
 
     /**
-     * Shows the mode. A new path makes the note app redraw its toolbar, but there it reads
-     * the path that it already had, so all files get the icon. `modifyButton` would not redraw at all.
+     * Shows the settings. A new path makes the note app redraw its toolbar, but there it reads the path that
+     * it already had, so all files get the icon. `modifyButton` would not redraw at all.
      */
     private void showButton() throws IOException {
         Path folder = Paths.get(app.getPluginPath());
-        Path icon = folder.resolve(mode.icon);
-        for (Mode each : Mode.values()) {
-            Path copy = folder.resolve(each.buttonIcon + ".new");
-            Files.copy(icon, copy, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(copy, folder.resolve(each.buttonIcon), StandardCopyOption.REPLACE_EXISTING);
+        int size = Snapper.ICON_SIZE;
+        Bitmap icon = Bitmap.createBitmap(
+                Snapper.icon(divisions, style), size, size, Bitmap.Config.ARGB_8888);
+        for (String file : BUTTON_ICONS) {
+            Path copy = folder.resolve(file + ".new");
+            try (OutputStream out = Files.newOutputStream(copy)) {
+                icon.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            Files.move(copy, folder.resolve(file), StandardCopyOption.REPLACE_EXISTING);
         }
+        buttonIcon = (buttonIcon + 1) % BUTTON_ICONS.length;
 
         WritableMap button = Arguments.createMap();
         button.putInt("id", BUTTON);
         button.putString("name", "Line Snap");
-        button.putString("icon", folder.resolve(mode.buttonIcon).toString());
+        button.putString("icon", folder.resolve(BUTTON_ICONS[buttonIcon]).toString());
         button.putInt("showType", 0);
 
         WritableArray apps = Arguments.createArray();
@@ -179,7 +185,12 @@ final class Plugin {
                 }
                 break;
             case "plugin_event":
-                if ("event_pen_up".equals(data.getString("type"))) {
+                if ("motion_event".equals(data.getString("type"))) {
+                    ReadableMap motion = data.getMap("data");
+                    if (motion.getInt("action") == MotionEvent.ACTION_DOWN) {
+                        touch = new Point((int) motion.getDouble("x"), (int) motion.getDouble("y"));
+                    }
+                } else if ("event_pen_up".equals(data.getString("type"))) {
                     ReadableArray elements = data.getArray("data");
                     String[] uuids = new String[elements.size()];
                     for (int i = 0; i < uuids.length; i++) {
@@ -193,18 +204,41 @@ final class Plugin {
         }
     }
 
-    private void onButton() throws IOException {
-        String problem;
-        try {
-            problem = switchMode();
-        } catch (Throwable error) {
-            Log.e(TAG, "failed", error);
-            problem = "Line Snap failed: " + error.getMessage();
+    /** Opens the popover, or closes it if it is open. */
+    private void onButton() {
+        int divisions = this.divisions;
+        int style = this.style;
+        Point tap = touch;
+        Log.i(TAG, "button tapped at " + tap);
+        mainThread.post(() -> run(() -> {
+            if (popover != null && popover.wasOpen()) {
+                closePopover();
+                return;
+            }
+            popover = new Popover(context, tap, divisions, style,
+                    settings -> post(() -> choose(settings[0], settings[1])));
+            popover.open();
+        }));
+    }
+
+    private void closePopover() {
+        if (popover != null) {
+            popover.close();
+            popover = null;
         }
+    }
+
+    private void choose(int divisions, int style) throws Exception {
+        boolean isAllowed = true;
+        for (String permission : PERMISSIONS) {
+            isAllowed = isAllowed && (divisions == 0 || isAllowed(permission));
+        }
+        this.divisions = isAllowed ? divisions : 0;
+        this.style = style;
         showButton();
-        Log.i(TAG, "mode " + mode);
-        if (problem != null) {
-            showDialog(problem);
+        Log.i(TAG, "divisions " + this.divisions + ", style " + style);
+        if (!isAllowed) {
+            showDialog("Line Snap needs to read and change the note");
         }
     }
 
@@ -220,24 +254,11 @@ final class Plugin {
                 });
     }
 
-    /** Returns what the user should know, if anything. */
-    private String switchMode() throws Exception {
-        Mode next = mode.next();
-        for (String permission : PERMISSIONS) {
-            if (next != Mode.OFF && !isAllowed(permission)) {
-                mode = Mode.OFF;
-                return "Line Snap needs to read and change the note";
-            }
-        }
-        mode = next;
-        return null;
-    }
-
     private void onPenUp(String[] uuids) {
         for (String uuid : uuids) {
             try {
                 Element element = app.getTrail(uuid);
-                if (mode != Mode.OFF && element != null) {
+                if (divisions != 0 && element != null) {
                     snap(element);
                 }
             } catch (Throwable error) {
@@ -259,12 +280,12 @@ final class Plugin {
         SizeF size = pageSize(currentPath(), page);
         long located = System.nanoTime();
         int[] line = Snapper.snap(stroke.getPoints(), (int) size.getWidth(),
-                (int) size.getHeight(), mode.divisions);
+                (int) size.getHeight(), divisions);
         long snapped = System.nanoTime();
 
         int number = element.getTrailNumInPage();
         int layer = element.getLayerNum();
-        String about = "#" + number + ", " + mode + ", page " + page + " of " + size + ", layer " + layer + ", pen "
+        String about = "#" + number + ", divisions " + divisions + ", style " + style + ", page " + page + " of " + size + ", layer " + layer + ", pen "
                 + stroke.getPenType() + ", width " + element.getThickness() + ", "
                 + stroke.getPoints().length / 2 + " points; " + millis(located - begin)
                 + " to locate, " + millis(snapped - located) + " to snap";
@@ -274,21 +295,21 @@ final class Plugin {
             return;
         }
 
-        Geometry geometry = new Geometry();
-        geometry.setType("straightLine");
-        geometry.setPenColor(stroke.getPenColor());
-        // Strokes and geometries number the pressure pen differently.
-        geometry.setPenType(stroke.getPenType() == 1 ? 16 : stroke.getPenType());
-        geometry.setPenWidth(Math.max(element.getThickness(), MIN_PEN_WIDTH));
-        geometry.setPoints(Arrays.asList(new Point(line[0], line[1]), new Point(line[2], line[3])));
-
         Element created = new Element();
         created.setUUID(UUID.randomUUID().toString());
-        created.setType(GEOMETRY);
         created.setTrailNumInPage(1);
         created.setPageNum(element.getPageNum());
         created.setLayerNum(layer);
-        created.setGeometry(geometry);
+        int width = Math.max(element.getThickness(), MIN_PEN_WIDTH);
+        if (style == SOLID) {
+            created.setType(GEOMETRY);
+            created.setGeometry(solid(line, stroke, width));
+        } else {
+            created.setType(STROKE);
+            created.setPointCoordType(PIXELS);
+            created.setThickness(MARKER_WIDTH);
+            created.setStroke(styled(line, stroke, width));
+        }
 
         // The host looks elements up by their UUID.
         app.addTrail(created);
@@ -306,6 +327,34 @@ final class Plugin {
 
         Log.i(TAG, "snapped to " + Arrays.toString(line) + ": " + about + ", "
                 + millis(System.nanoTime() - snapped) + " to replace");
+    }
+
+    private static Geometry solid(int[] line, Stroke drawn, int width) {
+        Geometry geometry = new Geometry();
+        geometry.setType("straightLine");
+        geometry.setPenColor(drawn.getPenColor());
+        // Strokes and geometries number the pressure pen differently.
+        geometry.setPenType(drawn.getPenType() == 1 ? 16 : drawn.getPenType());
+        geometry.setPenWidth(width);
+        geometry.setPoints(Arrays.asList(new Point(line[0], line[1]), new Point(line[2], line[3])));
+        return geometry;
+    }
+
+    /** One stroke, so that the eraser removes all of the line at once. */
+    private Stroke styled(int[] line, Stroke drawn, int width) {
+        int[] points = Snapper.draw(line, style, width);
+        short[] pressures = new short[points.length / 2];
+        Arrays.fill(pressures, (short) 2000);
+        boolean[] flags = new boolean[pressures.length];
+        Arrays.fill(flags, true);
+
+        Stroke stroke = new Stroke();
+        stroke.setPenColor(drawn.getPenColor());
+        stroke.setPenType(MARKER);
+        stroke.setPoints(points);
+        stroke.setPressures(pressures);
+        stroke.setFlagDraw(flags);
+        return stroke;
     }
 
     private SizeF pageSize(String path, int page) throws Exception {

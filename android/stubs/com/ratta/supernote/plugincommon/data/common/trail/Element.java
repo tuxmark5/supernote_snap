@@ -14,4 +14,7 @@ public class Element {
     public void setUUID(String uuid) { throw new AssertionError(); }
     public Stroke getStroke() { throw new AssertionError(); }
     public void setGeometry(Geometry geometry) { throw new AssertionError(); }
+    public void setThickness(int thickness) { throw new AssertionError(); }
+    public void setPointCoordType(int type) { throw new AssertionError(); }
+    public void setStroke(Stroke stroke) { throw new AssertionError(); }
 }

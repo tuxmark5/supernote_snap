@@ -6,8 +6,9 @@ JS and as much as sensible in Rust.
 ## Layout
 
 - `src/`: the Rust part. `grid.rs` has the positions of the 5 mm template, `snap.rs` decides what a
-  stroke becomes, `android.rs` has the native methods of `Snapper.java`.
-- `android/java/`: `Plugin.java` talks to the plugin host, `SnapModule.java` starts and stops it.
+  stroke becomes, `style.rs` makes the strokes of the other styles, `panel.rs` draws the popover and the
+  icon (with `canvas.rs`) and decides what a tap does, `android.rs` has the native methods of `Snapper.java`.
+- `android/java/`: `Plugin.java` talks to the plugin host, `Popover.java` is the window for the panel, `SnapModule.java` starts and stops it.
 - `android/stubs/`: signatures of the host's classes, only to compile against.
 - `android/installer/`: an app that `build.nu --install` puts on the tablet for a moment. It asks
   `PluginSettingService` of the host to install the plugin, as the settings do.
@@ -33,10 +34,31 @@ and hands itself to the host. Requests go to `HostCommonAPI`, what the JS API ca
   opens the note again from its file and loses unsaved changes by plugins, hence `saveNote`.
 - A change by a plugin clears the undo history of the note app (`clearUndoRedo` in its code).
 
+## Styles
+
+The note app draws every stroke without gaps: it ignores `flagDraw`, joins distant points and makes its own
+outlines (outlines that a plugin passes only confuse the eraser). Pressure only makes strokes thinner. But
+the marker (pen type 11) leaves a dot every 3.74 pixels, which at thickness 100 are mere specks. `style.rs`
+therefore goes over each bar until it is black and crosses gaps once.
+
+- Dashes as separate elements do not work out: plugins hear about the eraser for areas (pen type 16) but
+  not about the one for whole strokes, so they could not remove the rest.
+- A line takes about 30-85 KB in the note, dotted ones the most.
+
+## Popover
+
+A plain overlay window, like the dialogs of the host. `HandWriteClient.sendWritable(false)` keeps the pen
+from writing below it, so it must be undone whenever the window closes. Button events have no position,
+so `motion_event` keeps the last touch; the plugin uses it for nothing else. The host reads those from the
+touch screen itself, always as if upright (it never calls `setScreenAngle`), so `adb shell input tap` does
+not cause any and the popover then opens at the middle of the left edge. If the host crashes, the note app may drop the button from the toolbar; the user has
+to add it again.
+
 ## Icons
 
-`assets/*.png` are made from the SVGs next to them: `magick -background none -density 384 icon_grid.svg
--resize 48x48 icon_grid.png`. The toolbar shows them at their own size, 48 pixels.
+`assets/icon_off.png`, for the list of plugins, is made from the SVG next to it: `magick -background none
+-density 384 icon_off.svg -resize 48x48 icon_off.png`. `panel.rs` draws those for the toolbar, which shows
+them at their own size, 48 pixels.
 
 ## Checks
 
