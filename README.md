@@ -32,6 +32,11 @@ grid, and lifting the pen adds it to the page, as one step to undo. Strokes that
 work either: turn it off to erase or write. Dashes and dots keep their places on the grid whatever
 the width of the pen. The positions are those of the 5 mm template, whatever template the page has.
 
+## Isometric template
+
+`templates/` has templates for landscape pages: triangles with sides of 5 mm. Copy them to `MyStyle`
+on the tablet. `isometric_5mm_black.png` looks best there.
+
 ## Build
 
 `scripts/build.nu` makes `target/plugin/supernote_snap.snplg`; with `--install` it also installs
