@@ -55,6 +55,10 @@ and draws the snapped line into the ink layer of the display, both with `~/code/
   new keeps it to that dot.
 - The preview is black for gray pens too: how gray ink is stored is not known.
 
+With taps on, `Follower::mark` is the first point. Its dot is in `drawn` like a stroke. Plugins are not told
+when the page is turned, so it also goes after `MARK_TIME`. Pixels of the note app's line beside its end may be
+missing there for a while, as the dot was erased; those are only its smooth edges.
+
 ### Fast lines
 
 About 0.15 s after `insertGeometry` the note app empties the ink, also under lines that are still on their way or
@@ -76,7 +80,8 @@ being drawn. All of this is needed for lines to neither blink, turn gray nor mis
 
 `build.nu --install --replay` makes a build that draws fast lines by itself, see `replay.rs`: clear the page,
 turn snapping on, then set the property. With `:1` at its end the lines jump to the next column on their way, which
-tests erasing. With `:3` they are diagonal (turn on any direction). After installing, the note page may ignore lines and "clear page" (`isLoadNoteDateFinish false` in
+tests erasing. With `:3` they are diagonal (turn on any direction), with
+`:4` they are tapped (turn on taps). After installing, the note page may ignore lines and "clear page" (`isLoadNoteDateFinish false` in
 logcat) until it is turned there and back. The memory of the display shows blinks, but neither gray lines nor
 missing parts nor leftovers; those take a photo or a slow-motion video. Artifacts are rare: two pages without any have proved nothing.
 

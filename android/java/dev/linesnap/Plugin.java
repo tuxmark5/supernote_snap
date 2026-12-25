@@ -74,6 +74,7 @@ final class Plugin {
     /** The settings as `Snapper` takes them. */
     private int divisions;
     private boolean isFree;
+    private boolean isTapping;
     private int style = SOLID;
     private int buttonIcon;
     /** Drawn whenever the settings change, for the popover to open at once. */
@@ -153,7 +154,7 @@ final class Plugin {
             // Twice, as the toolbar may still have either of the paths from before a restart.
             showButton();
             showButton();
-            panel = Popover.drawPanel(divisions, isFree, style);
+            panel = Popover.drawPanel(divisions, isFree, isTapping, style);
             HostCommonAPI.getInstance().registerPenUpListener(app, 1, "event_pen_up", 1);
             HostCommonAPI.getInstance().registerPenUpListener(app, 2, "motion_event", 1);
             Log.i(TAG, "started without JS");
@@ -186,7 +187,7 @@ final class Plugin {
         Path folder = Paths.get(app.getPluginPath());
         int size = Snapper.ICON_SIZE;
         Bitmap icon = Bitmap.createBitmap(
-                Snapper.icon(divisions, isFree, style), size, size, Bitmap.Config.ARGB_8888);
+                Snapper.icon(divisions, isFree, isTapping, style), size, size, Bitmap.Config.ARGB_8888);
         for (String file : BUTTON_ICONS) {
             Path copy = folder.resolve(file + ".new");
             try (OutputStream out = Files.newOutputStream(copy)) {
@@ -274,6 +275,7 @@ final class Plugin {
         }
         int divisions = this.divisions;
         boolean isFree = this.isFree;
+        boolean isTapping = this.isTapping;
         int style = this.style;
         Bitmap panel = this.panel;
         Point place = button;
@@ -284,11 +286,11 @@ final class Plugin {
                 return;
             }
             long begin = System.nanoTime();
-            popover = new Popover(context, place, panel, divisions, isFree, style,
+            popover = new Popover(context, place, panel, divisions, isFree, isTapping, style,
                     new Popover.Listener() {
                         @Override
                         public void onChoice(int[] settings) {
-                            post(() -> choose(settings[0], settings[1] != 0, settings[2]));
+                            post(() -> choose(settings[0], settings[1] != 0, settings[2] != 0, settings[3]));
                         }
 
                         @Override
@@ -311,24 +313,25 @@ final class Plugin {
         }
     }
 
-    private void choose(int divisions, boolean isFree, int style) throws Exception {
+    private void choose(int divisions, boolean isFree, boolean isTapping, int style) throws Exception {
         boolean isAllowed = true;
         for (String permission : PERMISSIONS) {
             isAllowed = isAllowed && (divisions == 0 || isAllowed(permission));
         }
         this.divisions = isAllowed ? divisions : 0;
         this.isFree = isFree;
+        this.isTapping = isTapping;
         this.style = style;
         showButton();
-        panel = Popover.drawPanel(this.divisions, isFree, style);
+        panel = Popover.drawPanel(this.divisions, isFree, isTapping, style);
         int allowed = this.divisions;
         Point button = this.button;
         if (allowed != 0) {
             // Otherwise the first line would not have the width of the pen.
             readPen();
         }
-        mainThread.post(() -> tool.set(allowed, isFree, style, button));
-        Log.i(TAG, "divisions " + this.divisions + ", free " + isFree + ", style " + style);
+        mainThread.post(() -> tool.set(allowed, isFree, isTapping, style, button));
+        Log.i(TAG, "divisions " + this.divisions + ", free " + isFree + ", taps " + isTapping + ", style " + style);
         if (!isAllowed) {
             showDialog("Line Snap needs to read and change the note");
         }

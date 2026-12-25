@@ -87,6 +87,7 @@ final class LineTool {
     private int rotation;
     private int divisions;
     private boolean isFree;
+    private boolean isTapping;
     private int style;
     private boolean isBusy;
     private boolean isInNote;
@@ -114,9 +115,10 @@ final class LineTool {
         follower.start();
     }
 
-    void set(int divisions, boolean isFree, int style, Point button) {
+    void set(int divisions, boolean isFree, boolean isTapping, int style, Point button) {
         this.divisions = divisions;
         this.isFree = isFree;
+        this.isTapping = isTapping;
         this.style = style;
         if (button != null) {
             // That is a position on the upright screen.
@@ -180,7 +182,7 @@ final class LineTool {
     }
 
     private void update() {
-        Snapper.set(session, isInNote ? divisions : 0, isFree, style, Math.max(pen.width, MIN_THICKNESS),
+        Snapper.set(session, isInNote ? divisions : 0, isFree, isTapping, style, Math.max(pen.width, MIN_THICKNESS),
                 display.getRotation(), isToolbarRight, isBusy);
     }
 

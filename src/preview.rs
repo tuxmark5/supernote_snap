@@ -9,7 +9,7 @@ use std::{
 
 use supernote_ink::{HEIGHT, Layer, Pen, Rect, Refresher, Sample, WIDTH, now};
 
-use crate::{Grid, Point, Style, bars, snap};
+use crate::{Grid, Point, Style, bars, connect, is_tap, snap, snap_point};
 
 /**************************************************************************************************/
 
@@ -63,6 +63,13 @@ const NEAR_INTERVAL: Duration = Duration::from_millis(200);
 /// opened or came back, the note app answers that by allowing it to write, some 20 ms later.
 const TOUCH_INTERVAL: Duration = Duration::from_millis(20);
 const TOUCH_TIME: Duration = Duration::from_millis(300);
+
+/// How long the first point of a line waits for the second.
+const MARK_TIME: Duration = Duration::from_secs(10);
+
+/// The least size of the dot at that point, and by how much it is wider than a line; in pixels.
+const MARK_RADIUS: f64 = 7.0;
+const MARK_MARGIN: f64 = 3.0;
 
 /// How often to look at the settings while the pen is away.
 const TIMEOUT: Duration = Duration::from_millis(50);
@@ -119,6 +126,9 @@ pub struct Options {
     /// Whether lines may go in any direction.
     pub is_free: bool,
 
+    /// Whether taps on two points make a line, too.
+    pub is_tapping: bool,
+
     pub style: Style,
 
     /// In the units of the note.
@@ -154,6 +164,9 @@ struct Follower {
     replay: crate::replay::Replay,
     stroke: Option<Stroke>,
 
+    /// The first point of a line that waits for the second.
+    mark: Option<Mark>,
+
     /// When the pen was last reported to be near.
     near: Duration,
 
@@ -166,7 +179,7 @@ struct Follower {
     /// When the page was last searched for them.
     searched: Duration,
 
-    /// What the ink has of the stroke.
+    /// What the ink has of the stroke or mark.
     drawn: Pixels,
 
     /// What the panel may still be darkening, and since when.
@@ -195,6 +208,7 @@ impl Follower {
             #[cfg(all(feature = "replay", target_os = "android"))]
             replay: crate::replay::Replay::new(),
             stroke: None,
+            mark: None,
             near: Duration::ZERO,
             settling: Vec::new(),
             count: 0,
@@ -226,11 +240,18 @@ impl Follower {
 
         for sample in &samples {
             if sample.is_touching {
-                let stroke = self.stroke.get_or_insert_with(|| Stroke::new(sample, options));
+                let stroke = self
+                    .stroke
+                    .get_or_insert_with(|| Stroke::new(sample, options, self.mark.take()));
                 stroke.end = to_screen(sample.x, sample.y, stroke.rotation);
             } else if let Some(stroke) = self.stroke.take() {
                 finished = self.finish(stroke, options);
             }
+        }
+
+        // It would stay forever if the user has changed their mind, or turned the page.
+        if self.mark.take_if(|mark| !mark.is_wanted(options)).is_some() {
+            self.show(Pixels::new());
         }
 
         self.settle();
@@ -270,6 +291,12 @@ impl Follower {
 
     fn finish(&mut self, mut stroke: Stroke, options: Options) -> Option<Finished> {
         stroke.update(options);
+        self.mark = stroke.mark();
+
+        if stroke.line.is_none() && self.mark.is_none() {
+            stroke.pixels.clear();
+        }
+
         self.show(stroke.pixels);
         let line = stroke.line?;
         self.count = self.count.wrapping_add(1);
@@ -570,6 +597,27 @@ impl Settling {
 
 /**************************************************************************************************/
 
+/// A point of the grid that was tapped.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    /// On the screen.
+    point: Point,
+
+    rotation: u32,
+    begin: Duration,
+}
+
+impl Mark {
+    fn is_wanted(&self, options: Options) -> bool {
+        options.is_tapping
+            && !options.is_busy
+            && options.rotation == self.rotation
+            && now().saturating_sub(self.begin) < MARK_TIME
+    }
+}
+
+/**************************************************************************************************/
+
 struct Stroke {
     rotation: u32,
     begin: Duration,
@@ -581,7 +629,13 @@ struct Stroke {
     start: Point,
     end: Point,
 
+    /// Where the line begins if that was tapped before.
+    from: Option<Point>,
+
     line: Option<[Point; 2]>,
+
+    /// Where to show a dot instead of a line.
+    dot: Option<Point>,
 
     /// What `pixels` were made for.
     shape: Option<([Point; 2], Options)>,
@@ -593,7 +647,7 @@ struct Stroke {
 /**************************************************************************************************/
 
 impl Stroke {
-    fn new(sample: &Sample, options: Options) -> Self {
+    fn new(sample: &Sample, options: Options, mark: Option<Mark>) -> Self {
         let start = to_screen(sample.x, sample.y, options.rotation);
         let (width, _) = screen(options.rotation);
 
@@ -609,7 +663,9 @@ impl Stroke {
             is_allowed: !is_on_toolbar && !options.is_busy && !sample.is_eraser,
             start,
             end: start,
+            from: mark.filter(|mark| mark.is_wanted(options)).map(|mark| mark.point),
             line: None,
+            dot: None,
             shape: None,
             pixels: Pixels::new(),
             delays: Vec::new(),
@@ -620,16 +676,35 @@ impl Stroke {
     fn update(&mut self, options: Options) -> bool {
         let (width, height) = screen(self.rotation);
         let grid = Grid::new(width, height, options.divisions).filter(|_| self.is_allowed);
-        self.line = grid.and_then(|grid| snap(self.start, self.end, &grid, options.is_free));
-        let shape = self.line.map(|line| (line, options));
+        (self.line, self.dot) = (None, None);
+
+        if let Some(grid) = grid {
+            self.line = match self.from {
+                Some(from) => connect(from, self.end, &grid, options.is_free),
+                None => snap(self.start, self.end, &grid, options.is_free),
+            };
+
+            let is_tap = options.is_tapping && is_tap(self.start, self.end, &grid);
+            let start = is_tap.then(|| snap_point(self.start, &grid));
+            self.dot = self.from.or(start).filter(|_| self.line.is_none());
+        }
+
+        // A dot is a line without length.
+        let shape = self.line.or(self.dot.map(|dot| [dot; 2])).map(|line| (line, options));
 
         if shape == self.shape {
             return false;
         }
 
-        self.pixels = self.line.map_or_else(Pixels::new, |line| {
-            let pixels = pixels(line, options.style, options.thickness);
-            let mut pixels: Pixels = pixels.map(|(x, y)| to_panel(x, y, self.rotation)).collect();
+        self.pixels = shape.map_or_else(Pixels::new, |(line, _)| {
+            let pixels: Pixels = if self.dot.is_some() {
+                dot(line[0], options.thickness).collect()
+            } else {
+                pixels(line, options.style, options.thickness).collect()
+            };
+
+            let mut pixels: Pixels =
+                pixels.into_iter().map(|(x, y)| to_panel(x, y, self.rotation)).collect();
             pixels.retain(|(x, y)| (0..WIDTH).contains(x) && (0..HEIGHT).contains(y));
             pixels.sort_unstable();
             pixels.dedup();
@@ -638,6 +713,16 @@ impl Stroke {
 
         self.shape = shape;
         true
+    }
+
+    /// The point that waits for another one once the pen is lifted. A second tap on it takes it back.
+    fn mark(&self) -> Option<Mark> {
+        let point = self.dot.filter(|_| self.from.is_none())?;
+        Some(Mark {
+            point,
+            rotation: self.rotation,
+            begin: now(),
+        })
     }
 }
 
@@ -766,6 +851,13 @@ fn pixels(
         .flat_map(move |(line, thickness)| fill(line, thickness / 2.0, is_solid))
 }
 
+/// The pixels of the dot at a point that was tapped.
+fn dot(at: Point, thickness: f64) -> impl Iterator<Item = (i32, i32)> + use<> {
+    let radius = MARK_RADIUS.max(thickness / 200.0 + MARK_MARGIN);
+    // Needs some direction.
+    fill([at, Point { x: at.x + 1e-3, ..at }], radius, true)
+}
+
 /// The pixels within some distance of a line, with round ends or straight ones.
 fn fill(
     [a, b]: [Point; 2],
@@ -840,6 +932,7 @@ mod tests {
     const OPTIONS: Options = Options {
         divisions: 1,
         is_free: false,
+        is_tapping: false,
         style: Style::Solid,
         thickness: 400.0,
         rotation: 3,
@@ -849,6 +942,15 @@ mod tests {
 
     /// A stroke between two places of the screen.
     fn stroke(from: (i32, i32), to: (i32, i32), options: Options) -> Stroke {
+        stroke_after(None, from, to, options)
+    }
+
+    fn stroke_after(
+        mark: Option<Mark>,
+        from: (i32, i32),
+        to: (i32, i32),
+        options: Options,
+    ) -> Stroke {
         let (x, y) = to_panel(from.0, from.1, options.rotation);
         let sample = Sample {
             x,
@@ -856,7 +958,7 @@ mod tests {
             is_touching: true,
             ..Sample::default()
         };
-        let mut stroke = Stroke::new(&sample, options);
+        let mut stroke = Stroke::new(&sample, options, mark);
         stroke.end = Point { x: to.0.into(), y: to.1.into() };
         stroke.update(options);
         stroke
@@ -959,6 +1061,34 @@ mod tests {
         stroke.end.y += 400.0;
         assert!(stroke.update(OPTIONS));
         assert!(stroke.line.is_none() && stroke.pixels.is_empty());
+    }
+
+    #[test]
+    fn taps_make_lines() {
+        let tapping = Options { is_tapping: true, ..OPTIONS };
+        assert!(stroke((230, 300), (233, 302), OPTIONS).mark().is_none());
+
+        let first = stroke((230, 300), (233, 302), tapping);
+        let mark = first.mark();
+        assert_eq!(mark.unwrap().point, Point { x: 227.0, y: 289.0 });
+        assert!(first.line.is_none() && first.pixels.len() > 100);
+
+        let second = stroke_after(mark, (700, 330), (702, 331), tapping);
+        let end = Point { x: 699.0, y: 289.0 };
+        assert_eq!(second.line, Some([mark.unwrap().point, end]));
+        assert!(second.mark().is_none());
+
+        // The same point again.
+        let same = stroke_after(mark, (225, 291), (225, 291), tapping);
+        assert!(same.line.is_none() && same.mark().is_none());
+
+        // Dragging still works, and only counts as that if it is long enough.
+        let dragged = stroke((230, 300), (700, 310), tapping);
+        assert!(dragged.line.is_some() && dragged.mark().is_none());
+        assert!(stroke((230, 300), (500, 600), tapping).mark().is_none());
+
+        let toolbar = stroke_after(mark, (60, 300), (60, 300), tapping);
+        assert!(toolbar.line.is_none() && toolbar.mark().is_none());
     }
 
     #[test]

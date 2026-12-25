@@ -10,8 +10,12 @@ A plugin for the Supernote Nomad that draws straight lines between points of the
 2. grid: lines start and end where the lines of the template cross
 3. half grid: also halfway between them, in the middle of cells
 
-The last one there is a switch that goes with either grid: lines may go in any direction, between any two points.
-Without it they are exactly horizontal or vertical.
+Right of those are two switches that go with either grid:
+
+- any direction: lines join any two points. Without it they are exactly horizontal or vertical.
+- taps: tap where a line begins, then where it ends. A dot shows the first point; it goes after 10 seconds, or
+  with a second tap on it. The line shows while the pen still touches the second point, and follows it.
+  Dragging works as well.
 
 The lower row has the style of the lines: solid, dashed, dotted or double. Lines of any style are a single
 element, so the eraser for whole strokes removes them with one touch. Up close, a faint thin

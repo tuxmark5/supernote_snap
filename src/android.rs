@@ -1,5 +1,5 @@
 //! The native methods of `Snapper`. Settings are divisions of the grid, whether lines
-//! may go in any direction, and a number for the style.
+//! may go in any direction, whether taps make lines, and a number for the style.
 
 use std::time::Duration;
 
@@ -46,6 +46,7 @@ pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
     session: jint,
     divisions: jint,
     is_free: jboolean,
+    is_tapping: jboolean,
     style: jint,
     thickness: jint,
     rotation: jint,
@@ -55,6 +56,7 @@ pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
     let options = (divisions > 0).then(|| Options {
         divisions: divisions as u32,
         is_free,
+        is_tapping,
         style: to_style(style),
         thickness: thickness.into(),
         rotation: rotation.max(0) as u32,
@@ -182,12 +184,13 @@ pub extern "system" fn Java_dev_linesnap_Snapper_panel<'local>(
     _class: JClass<'local>,
     divisions: jint,
     is_free: jboolean,
+    is_tapping: jboolean,
     style: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| {
         ints(
             env,
-            &panel::draw(to_settings(divisions, is_free, style)).to_argb(),
+            &panel::draw(to_settings(divisions, is_free, is_tapping, style)).to_argb(),
         )
     })
     .resolve::<ThrowRuntimeExAndDefault>()
@@ -217,12 +220,13 @@ pub extern "system" fn Java_dev_linesnap_Snapper_icon<'local>(
     _class: JClass<'local>,
     divisions: jint,
     is_free: jboolean,
+    is_tapping: jboolean,
     style: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| {
         ints(
             env,
-            &panel::icon(to_settings(divisions, is_free, style)).to_argb(),
+            &panel::icon(to_settings(divisions, is_free, is_tapping, style)).to_argb(),
         )
     })
     .resolve::<ThrowRuntimeExAndDefault>()
@@ -238,15 +242,21 @@ pub extern "system" fn Java_dev_linesnap_Snapper_tap<'local>(
     y: jfloat,
     divisions: jint,
     is_free: jboolean,
+    is_tapping: jboolean,
     style: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| {
-        match panel::tap(x.into(), y.into(), to_settings(divisions, is_free, style)) {
+        match panel::tap(
+            x.into(),
+            y.into(),
+            to_settings(divisions, is_free, is_tapping, style),
+        ) {
             Some(chosen) => ints(
                 env,
                 &[
                     chosen.divisions as jint,
                     chosen.is_free.into(),
+                    chosen.is_tapping.into(),
                     chosen.style as jint,
                 ],
             ),
@@ -258,10 +268,11 @@ pub extern "system" fn Java_dev_linesnap_Snapper_tap<'local>(
 
 /**************************************************************************************************/
 
-fn to_settings(divisions: jint, is_free: jboolean, style: jint) -> Settings {
+fn to_settings(divisions: jint, is_free: jboolean, is_tapping: jboolean, style: jint) -> Settings {
     Settings {
         divisions: divisions.max(0) as u32,
         is_free,
+        is_tapping,
         style: to_style(style),
     }
 }

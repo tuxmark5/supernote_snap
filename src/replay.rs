@@ -4,6 +4,7 @@
 //! grid and jumps to the next at another time, and only every other column is used. With `:2`, the second of four
 //! lines jumps from the second column to the third, and the next one is drawn where it was erased.
 //! With `:3` the lines are diagonal, which takes snapping in any direction.
+//! With `:4` there are taps instead, two for each line.
 
 use std::{ffi::CStr, thread, time::Duration};
 
@@ -65,16 +66,20 @@ impl Replay {
         thread::sleep(SAMPLE_TIME);
         let part = time - self.line_time * line;
         let along = (part.as_secs_f64() / stroke_time.as_secs_f64()).min(1.0);
-        let y = 705 + (470.0 * along) as i32;
-
         let jump = (60.0 * along) as i32;
         let line = line as i32;
+
+        let y = match self.pattern {
+            4 => 705 + 470 * (line % 2),
+            _ => 705 + (470.0 * along) as i32,
+        };
 
         let x = match self.pattern {
             // The middle of the stroke counts. Each line jumps a little earlier than the one before.
             1 => 182 + 119 * line + jump,
             2 => 170 + 295 * (line / 4) + [0, 71 + jump, 59, 177][line as usize % 4],
             3 => 170 + 59 * line + (354.0 * along) as i32,
+            4 => 170 + 59 * (line / 2),
             _ => 170 + 59 * line,
         };
 

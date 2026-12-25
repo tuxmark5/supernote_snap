@@ -17,7 +17,7 @@ mod style;
 pub use crate::{
     grid::Grid,
     panel::Settings,
-    snap::{Point, snap},
+    snap::{Point, connect, is_tap, snap, snap_point},
     style::{Style, bars, draw},
 };
 

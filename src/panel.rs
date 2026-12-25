@@ -17,10 +17,13 @@ const CELL_HEIGHT: f64 = 150.0;
 /// How many dots make the circle around a choice that is not in use.
 const DOTS: usize = 48;
 
-const COLUMNS: usize = 4;
+const COLUMNS: usize = 5;
 
 /// The column of the choice whether lines may go in any direction.
 const DIRECTION: usize = 3;
+
+/// The column of the choice whether taps on two points make a line.
+const TAPS: usize = 4;
 
 const ROWS: usize = 2;
 
@@ -76,6 +79,9 @@ pub struct Settings {
     /// Whether lines may go in any direction.
     pub is_free: bool,
 
+    /// Whether taps on two points make a line, too.
+    pub is_tapping: bool,
+
     pub style: Style,
 }
 
@@ -99,6 +105,7 @@ struct Choice {
 enum Picture {
     Grid(Settings),
     Style(Style),
+    Taps,
 }
 
 /**************************************************************************************************/
@@ -157,7 +164,7 @@ pub fn draw(settings: Settings) -> Canvas {
         canvas.rect(whole, [x, CELL_HEIGHT - 1.0, 2.0, 2.0], 0.0, BLACK);
     }
 
-    // The direction goes with any grid.
+    // What is right of this goes with any grid.
     for i in 1..(CELL_HEIGHT / 6.0) as usize - 1 {
         let x = MARGIN + PADDING + CELL_WIDTH * DIRECTION as f64;
         canvas.rect(whole, [x - 1.0, i as f64 * 6.0, 2.0, 2.0], 0.0, BLACK);
@@ -183,6 +190,7 @@ pub fn draw(settings: Settings) -> Canvas {
 
         match choice.picture {
             Picture::Grid(shown) => draw_grid(&mut canvas, picture, shown),
+            Picture::Taps => draw_taps(&mut canvas, picture),
             Picture::Style(style) => {
                 draw_line(
                     &mut canvas,
@@ -256,6 +264,7 @@ fn choices(settings: Settings) -> Vec<Choice> {
     let plain = Settings {
         divisions: 0,
         is_free: false,
+        is_tapping: false,
         style: Style::Solid,
     };
 
@@ -288,6 +297,17 @@ fn choices(settings: Settings) -> Vec<Choice> {
         picture: Picture::Grid(Settings { is_free: true, ..plain }),
     };
 
+    let taps = Choice {
+        row: 0,
+        column: TAPS,
+        is_current: settings.is_tapping,
+        settings: Settings {
+            is_tapping: !settings.is_tapping || settings.divisions == 0,
+            ..on
+        },
+        picture: Picture::Taps,
+    };
+
     let styles = [Style::Solid, Style::Dashed, Style::Dotted, Style::Double]
         .into_iter()
         .enumerate()
@@ -299,14 +319,29 @@ fn choices(settings: Settings) -> Vec<Choice> {
             picture: Picture::Style(style),
         });
 
-    grids.chain([direction]).chain(styles).collect()
+    grids.chain([direction, taps]).chain(styles).collect()
+}
+
+/**************************************************************************************************/
+
+/// Two points with a line to come between them.
+fn draw_taps(canvas: &mut Canvas, frame: Frame) {
+    for (at, radius) in [
+        (9.0, 7.0),
+        (19.0, 1.5),
+        (24.0, 1.5),
+        (29.0, 1.5),
+        (39.0, 7.0),
+    ] {
+        canvas.circle(frame, [at, 48.0 - at], radius, BLACK);
+    }
 }
 
 /**************************************************************************************************/
 
 /// A piece of the grid with a line on it, white on black if lines snap.
 fn draw_grid(canvas: &mut Canvas, frame: Frame, settings: Settings) {
-    let Settings { divisions, is_free, style } = settings;
+    let Settings { divisions, is_free, style, .. } = settings;
     let ink = if divisions == 0 { BLACK } else { WHITE };
 
     if divisions > 0 {
@@ -411,6 +446,7 @@ mod tests {
     const OFF: Settings = Settings {
         divisions: 0,
         is_free: false,
+        is_tapping: false,
         style: Style::Solid,
     };
 
@@ -464,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn direction_goes_with_any_grid() {
+    fn switches_go_with_any_grid() {
         let free = tap_cell(0, 3, OFF).unwrap();
         assert_eq!(free, Settings { divisions: 1, is_free: true, ..OFF });
 
@@ -474,6 +510,10 @@ mod tests {
             tap_cell(0, 3, half),
             Some(Settings { is_free: false, ..half })
         );
+
+        let taps = tap_cell(0, 4, half).unwrap();
+        assert_eq!(taps, Settings { is_tapping: true, ..half });
+        assert_eq!(tap_cell(0, 4, taps), Some(half));
 
         // Taps turn it on if that has no effect yet.
         let off = tap_cell(0, 0, free).unwrap();
@@ -514,7 +554,7 @@ mod tests {
     fn icons_show_the_settings_unless_off() {
         let icons = |divisions, is_free| {
             [Style::Solid, Style::Dashed, Style::Dotted, Style::Double]
-                .map(|style| icon(Settings { divisions, is_free, style }).to_argb())
+                .map(|style| icon(Settings { divisions, is_free, style, ..OFF }).to_argb())
         };
 
         let mut all: Vec<_> = (0..3)
