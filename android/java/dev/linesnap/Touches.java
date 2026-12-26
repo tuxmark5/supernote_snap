@@ -20,7 +20,6 @@ final class Touches {
      * By how much a hand may touch the screen later than the pen that it holds, in milliseconds.
      */
     private static final int HAND_DELAY = 500;
-
     /**
      * How far the pen goes at most for the note app to take a stroke of the lasso for a tap, in
      * pixels.
@@ -52,8 +51,8 @@ final class Touches {
     }
 
     private final Touch pen = new Touch();
-    private volatile Stroke stroke = new Stroke(new Point());
     private final Touch finger = new Touch();
+    private volatile Stroke stroke = new Stroke(new Point());
 
     /** Takes the data of a `motion_event`. */
     synchronized Event add(ReadableMap motion) {

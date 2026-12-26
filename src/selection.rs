@@ -42,10 +42,8 @@ pub fn align(before: &[Line], after: &[Line], grid: &Grid, half: &Grid) -> Optio
         _ => {
             let end = grid.snap(to);
             let steps = minus(end, grid.snap(minus(end, way)));
-            plus(
-                steps,
-                closest.map_or(Point { x: 0.0, y: 0.0 }, |(_, offset)| offset),
-            )
+            let offset = closest.map(|(_, offset)| offset).unwrap_or_default();
+            plus(steps, offset)
         }
     })
 }

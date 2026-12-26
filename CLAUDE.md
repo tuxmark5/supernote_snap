@@ -1,7 +1,7 @@
 # supernote_snap
 
-*SnapSnap*, a Supernote plugin that draws lines on the grid of the template. Follow `STYLE.md`. The user wants
-no JS and as much as sensible in Rust.
+*SnapSnap*, a Supernote plugin that draws lines on the grid of the template. Follow `STYLE.md`.
+The user wants no JS and as much as sensible in Rust.
 
 ## Layout
 
@@ -23,8 +23,8 @@ no JS and as much as sensible in Rust.
   the plugin host, `LineTool.java` runs the preview while snapping is on, `Line.java` is a finished
   line, `ToolbarButton.java` the button, `Popover.java` the window for the panel, `Touches.java`
   knows where the button was tapped, `Selection.java` moves what the lasso has selected,
-  `ToolWatch.java` knows which tool is selected, `PenTouch.java` fakes a touch, `SnapModule.java` starts and
-  stops it all.
+  `ToolWatch.java` knows which tool is selected, `PenTouch.java` fakes a touch, `SnapModule.java`
+  starts and stops it all.
 - `android/stubs/`: signatures of the host's classes, only to compile against.
 - `android/installer/`: an app that `build.nu --install` puts on the tablet for a moment. It asks
   `PluginSettingService` of the host to install the plugin, as the settings do.
@@ -57,14 +57,15 @@ The plugin only takes the pen while a pen is selected in the note app, not an er
 Plugins cannot ask for that (`getPenInfo` has the last pen). But the note app logs what it tells
 `com.ratta.drawpath`, and the host runs as the system, which may read the log of all apps. So
 `ToolWatch` follows `logcat` for the tag `HandWriteClient`: `sendPenInfo`, `sendRegionInfo` (lasso),
-`sendEraserInfo` and `sendRecognitionEraserInfo`. The other eraser messages come with any tool. Should
-a firmware update change that, every tool counts as a pen, and draws lines while the grid is on.
+`sendEraserInfo` and `sendRecognitionEraserInfo`. The other eraser messages come with any tool.
+Should a firmware update change that, every tool counts as a pen, and draws lines while the grid is
+on.
 
 ## Moves
 
-`Selection.java` looks at the selection some time after the pen was lifted (25 ms) and moves it with
-`resizeLassoRect`. The note app only changes the page when the selection ends, so that is a single
-step to undo.
+`Selection.java` looks at the selection 80, 250 and 700 ms after the pen was lifted and moves it
+with `resizeLassoRect`, which takes some 25 ms. The note app only changes the page when the
+selection ends, so that is a single step to undo.
 
 - `getLassoRect` always has the bounds from when it was selected, `getLassoGeometries` the lines as
   they are now. Comparing the lines tells how far it was moved; without lines nothing does.
@@ -72,13 +73,14 @@ step to undo.
   there. Hence a new selection after a tap counts as pasted, and snaps without being moved.
 - Of a copy, the host reports the bounds and lines of the original, plus how far the copy was moved
   since it was pasted, but not where that was. `resizeLassoRect` takes an absolute place though. So
-  `Selection.begin` moves a copy to a point of the grid near the pen, and learns the rest from how far
-  the lines went. Without that, a dragged copy jumps onto the original or off the page.
-- A drag begins at the selection. If the pen came down elsewhere, `Selection` leaves it alone.
+  `Selection.placeCopy` moves a copy to a point of the grid near the pen, and learns the rest from
+  how far the lines went. Without that, a dragged copy jumps onto the original or off the page.
+- A drag begins at the selection. If the pen came down elsewhere, `Selection` leaves it alone,
+  unless the lines are as at first: then they were selected again.
 - While a selection ends, the lines are reported as moved twice as far. Moving it then has had no
   effect.
-- `adb shell input` makes no pen touches, and the lasso reads the pen itself. A test build can select
-  with `lassoElements` and drag with touches like those of `PenTouch`, but those do not reach
+- `adb shell input` makes no pen touches, and the lasso reads the pen itself. A test build can
+  select with `lassoElements` and drag with touches like those of `PenTouch`, but those do not reach
   `onPenEvent`, which gets what the host reads from the real pen. So pasting takes a real pen.
 
 ## Templates
@@ -91,8 +93,8 @@ page (1872x1404 for landscape ones).
   comes near and every 0.2 s while it stays (`Host.readTemplate`, 18 ms). A stroke that began before
   the answer snaps anew.
 - Templates are known by name: `user_h_isometric_5mm_black` for that file on a landscape page,
-  `style_h_5mm_dots` for the dots of the note app, which are half a cell away from its grid. Any other
-  counts as the 5 mm grid. That fits the 10 mm grid, but not the engineering grid.
+  `style_h_5mm_dots` for the dots of the note app, which are half a cell away from its grid. Any
+  other counts as the 5 mm grid. That fits the 10 mm grid, but not the engineering grid.
 - Another one takes a variant of `Template` with its name and pitch, and its points and directions
   in `grid.rs`.
 

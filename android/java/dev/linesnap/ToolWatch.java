@@ -1,5 +1,6 @@
 package dev.linesnap;
 
+import android.os.SystemClock;
 import android.util.Log;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -50,15 +51,12 @@ final class ToolWatch {
             try {
                 read();
                 Log.i(Plugin.TAG, "the log ended");
-                Thread.sleep(RETRY_INTERVAL);
             } catch (IOException error) {
                 if (!isStopped) {
-                    Log.e(Plugin.TAG, "cannot tell the tool", error);
-                    return;
+                    Log.e(Plugin.TAG, "cannot read the log", error);
                 }
-            } catch (InterruptedException interrupted) {
-                return;
             }
+            SystemClock.sleep(RETRY_INTERVAL);
         }
     }
 

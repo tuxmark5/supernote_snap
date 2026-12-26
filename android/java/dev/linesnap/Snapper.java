@@ -23,7 +23,8 @@ final class Snapper {
 
     /**
      * Lets the pen draw lines, or not if the settings are off. Takes the template of the page, the
-     * thickness in the units of notes and the rotation of the display. Busy means that the pen is needed for something else.
+     * thickness in the units of notes and the rotation of the display. Busy means that the pen is
+     * needed for something else.
      */
     static native void set(int session, int settings, int template, int thickness, int rotation,
             boolean isToolbarRight, boolean isBusy);
@@ -33,8 +34,7 @@ final class Snapper {
      * number for `added`, the ends as x, y, x, y, then how long changes took to show, in
      * microseconds: the median, the most, and how many there were. Or nothing at all when the pen
      * comes close, for the note app to be kept from writing. Only x and y are a tap on something to
-     * fill. Null once the session is over; throws
-     * if the pen or the display are not available.
+     * fill. Null once the session is over; throws if the pen or the display are not available.
      */
     static native int[] nextEvent(int session);
 
@@ -62,9 +62,9 @@ final class Snapper {
     static native boolean hasLines(int settings);
 
     /**
-     * How far to move a selection from where it was to have its lines on the grid, as x and y, given
-     * where the user moved it. Null if it was not just moved. Takes the ends of its lines before
-     * and after as x, y, x, y for each, and the rotation of the display.
+     * How far to move a selection from where it was to have its lines on the grid, as x and y,
+     * given where the user moved it. Null if it was not just moved. Takes the ends of its lines
+     * before and after as x, y, x, y for each, and the rotation of the display.
      */
     static native int[] align(int[] before, int[] after, int settings, int template, int rotation);
 
