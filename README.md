@@ -4,6 +4,8 @@
 grid template, the 5 mm dots or an isometric one. Written in Rust with a bit of Java, without React
 Native code.
 
+<img src="docs/panel.png" width="600" alt="A floor plan of snapped lines and fills, with the panel open">
+
 ## Use
 
 *SnapSnap* opens a small panel next to the button; its icon shows what is in use. The upper row has
@@ -34,6 +36,8 @@ when you lift the pen, and copies as soon as you paste them. They move by whole 
 with the half grid. Undo takes back the whole move. Handwriting only follows along with selected
 lines. Resized or turned selections and those without lines stay where you put them.
 
+<img src="docs/selection.png" width="350" alt="A drawing selected with the lasso">
+
 While the grid is on, the pen draws lines only: a preview shows the line between the nearest points
 of the grid, and lifting the pen adds it to the page, as one step to undo. Strokes that are too
 short, or (unless any direction is on) too far from horizontal and vertical, add nothing. Erasers
@@ -45,6 +49,8 @@ All of this also works on pages that are not turned like the screen, which the n
 and with a scroll bar.
 
 ## Isometric template
+
+<img src="docs/isometric.png" width="400" alt="Stairs drawn on the isometric template">
 
 `templates/` has templates for landscape pages: triangles with sides of 5 mm. Copy them to `MyStyle`
 on the tablet. `isometric_5mm_black.png` looks best there.
