@@ -95,6 +95,7 @@ final class LineTool {
     private int settings = Snapper.OFF;
     private int template;
     private boolean isBusy;
+    private boolean isPenSelected = true;
     private boolean isInNote;
     private boolean isToolbarRight;
     /** Whether the pen has not touched the note since it came back. */
@@ -151,6 +152,15 @@ final class LineTool {
         }
     }
 
+    /** Whether the note app would write, rather than erase or select. */
+    void setPenSelected(boolean isPenSelected) {
+        this.isPenSelected = isPenSelected;
+        update();
+        if (Snapper.isOn(settings)) {
+            updateWritable();
+        }
+    }
+
     /** Whether something else is open that takes the pen. */
     void setBusy(boolean isBusy) {
         this.isBusy = isBusy;
@@ -185,11 +195,11 @@ final class LineTool {
 
     /** Whether the pen draws lines. */
     private boolean isActive() {
-        return isInNote && Snapper.isOn(settings);
+        return isInNote && isPenSelected && Snapper.isOn(settings);
     }
 
     private void update() {
-        Snapper.set(session, isInNote ? settings : Snapper.OFF, template,
+        Snapper.set(session, isInNote && isPenSelected ? settings : Snapper.OFF, template,
                 Line.thickness(pen), display.getRotation(), isToolbarRight, isBusy);
     }
 
@@ -253,7 +263,8 @@ final class LineTool {
      * noticed it, hence several of them.
      */
     private void touchNote() {
-        if (!isUntouched || !Snapper.isOn(settings) || isBusy || !isNoteInFront()) {
+        if (!isUntouched || !Snapper.isOn(settings) || !isPenSelected || isBusy
+                || !isNoteInFront()) {
             return;
         }
         Point screen = new Point();

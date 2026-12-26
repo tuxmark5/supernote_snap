@@ -58,6 +58,16 @@ final class Snapper {
     /** Whether the pen draws lines or fills shapes, rather than write. */
     static native boolean isOn(int settings);
 
+    /** Whether the grid is on, for lines and for selections that the user moves. */
+    static native boolean hasLines(int settings);
+
+    /**
+     * How far to move a selection from where it was to have its lines on the grid, as x and y, given
+     * where the user moved it. Null if it was not just moved. Takes the ends of its lines before
+     * and after as x, y, x, y for each, and the rotation of the display.
+     */
+    static native int[] align(int[] before, int[] after, int settings, int template, int rotation);
+
     /** The same settings, but off. */
     static native int turnOff(int settings);
 

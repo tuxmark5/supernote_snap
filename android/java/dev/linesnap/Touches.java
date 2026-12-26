@@ -1,6 +1,7 @@
 package dev.linesnap;
 
 import android.graphics.Point;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import com.facebook.react.bridge.ReadableMap;
@@ -20,6 +21,14 @@ final class Touches {
      */
     private static final int HAND_DELAY = 500;
 
+    /**
+     * How far the pen goes at most for the note app to take a stroke of the lasso for a tap, in
+     * pixels.
+     */
+    private static final int TAP_SIZE = 30;
+
+    enum Event { PEN_DOWN, PEN_UP, OTHER }
+
     private static final class Touch {
         /** On the upright screen, however it is turned. */
         Point point;
@@ -27,21 +36,37 @@ final class Touches {
     }
 
     private final Touch pen = new Touch();
+    /** Around all of the stroke. */
+    private final Rect stroke = new Rect();
     private final Touch finger = new Touch();
 
-    /** Takes the data of a `motion_event`. Returns whether the pen just came down. */
-    synchronized boolean add(ReadableMap motion) {
+    /** Takes the data of a `motion_event`. */
+    synchronized Event add(ReadableMap motion) {
         // Other fingers may be on the screen already.
         int action = motion.getInt("action") & MotionEvent.ACTION_MASK;
-        if (action == MotionEvent.ACTION_MOVE) {
-            return false;
-        }
         ReadableMap pointer = motion.getArray("pointers").getMap(motion.getInt("actionIndex"));
         boolean isPen = pointer.getInt("toolType") == MotionEvent.TOOL_TYPE_STYLUS;
+        Point point = new Point((int) pointer.getDouble("x"), (int) pointer.getDouble("y"));
+        if (isPen && action == MotionEvent.ACTION_DOWN) {
+            stroke.set(point.x, point.y, point.x, point.y);
+        } else if (isPen) {
+            stroke.union(point.x, point.y);
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            return Event.OTHER;
+        }
         Touch touch = isPen ? pen : finger;
-        touch.point = new Point((int) pointer.getDouble("x"), (int) pointer.getDouble("y"));
+        touch.point = point;
         touch.time = SystemClock.uptimeMillis();
-        return isPen && action == MotionEvent.ACTION_DOWN;
+        if (!isPen) {
+            return Event.OTHER;
+        }
+        return action == MotionEvent.ACTION_DOWN ? Event.PEN_DOWN : Event.PEN_UP;
+    }
+
+    /** Whether the last stroke of the pen hardly moved. */
+    synchronized boolean isPenTap() {
+        return stroke.width() <= TAP_SIZE && stroke.height() <= TAP_SIZE;
     }
 
     /**

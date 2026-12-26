@@ -1,5 +1,7 @@
 package dev.linesnap;
 
+import android.graphics.Point;
+import android.graphics.Rect;
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReadableMap;
@@ -17,8 +19,11 @@ import com.ratta.supernote.pluginlib.callback.RequestHostCallback;
 import com.ratta.supernote.pluginlib.core.PluginAppAPI;
 import com.ratta.supernote.pluginlib.modules.PluginModule;
 import com.ratta.supernote.pluginlib.utils.ConvertUtils;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 /**
  * The API of the plugin host, used the way that `sn-plugin-lib` does from JS. Many calls wait for
@@ -34,6 +39,24 @@ final class Host {
     interface Listener {
         /** May come from any thread. */
         void onEvent(String event, ReadableMap data);
+    }
+
+    /** What is selected with the lasso. */
+    static final class Lasso {
+        /** Where all of it was when it was selected, whatever the user did to it since. */
+        final Rect bounds;
+        /** The ends of its lines as they are now: x, y, x, y for each. */
+        final int[] lines;
+
+        Lasso(Rect bounds, int[] lines) {
+            this.bounds = bounds;
+            this.lines = lines;
+        }
+
+        @Override
+        public String toString() {
+            return bounds + " with " + Arrays.toString(lines);
+        }
     }
 
     private interface Request {
@@ -114,6 +137,41 @@ final class Host {
                 HostCommonAPI.getInstance().fillRegionByPoint(app, point, color, callback));
     }
 
+    /** What is selected now, or `null`. */
+    Lasso readLasso() throws Exception {
+        HostCommonAPI host = HostCommonAPI.getInstance();
+        PluginAPIResponse bounds = ask(callback -> host.getLassoRect(app, callback));
+        PluginAPIResponse geometries = ask(callback -> host.getLassoGeometries(app, callback));
+        // Without a selection that is an error.
+        if (!bounds.isSuccess() || !geometries.isSuccess()) {
+            return null;
+        }
+        int[] lines = ((List<?>) geometries.getResult()).stream()
+                .map(geometry -> ((Geometry) geometry).getPoints())
+                .filter(points -> points != null && points.size() > 1)
+                .flatMapToInt(points -> {
+                    Point start = points.get(0);
+                    Point end = points.get(points.size() - 1);
+                    return IntStream.of(start.x, start.y, end.x, end.y);
+                })
+                .toArray();
+        return new Lasso((Rect) bounds.getResult(), lines);
+    }
+
+    /**
+     * Moves what is selected. The note app only changes the page once the user is done with the
+     * selection, as one step to undo along with what the user did.
+     */
+    void moveLasso(Rect bounds) throws Exception {
+        WritableMap map = Arguments.createMap();
+        map.putInt("left", bounds.left);
+        map.putInt("top", bounds.top);
+        map.putInt("right", bounds.right);
+        map.putInt("bottom", bounds.bottom);
+        request("resizeLassoRect", callback ->
+                HostCommonAPI.getInstance().resizeLassoRect(app, map, null, callback));
+    }
+
     void saveNote() throws Exception {
         request("saveCurrentNote", callback ->
                 HostCommonAPI.getInstance().saveCurrentNote(app, callback));
@@ -163,12 +221,17 @@ final class Host {
 
     /** Sends a request to the host and waits for the result. */
     private static Object request(String name, Request request) throws Exception {
-        CompletableFuture<PluginAPIResponse> future = new CompletableFuture<>();
-        request.send(future::complete);
-        PluginAPIResponse response = future.get(10, TimeUnit.SECONDS);
+        PluginAPIResponse response = ask(request);
         if (!response.isSuccess()) {
             throw new IllegalStateException(name + ": " + response);
         }
         return response.getResult();
+    }
+
+    /** The same, but errors are answers too. */
+    private static PluginAPIResponse ask(Request request) throws Exception {
+        CompletableFuture<PluginAPIResponse> future = new CompletableFuture<>();
+        request.send(future::complete);
+        return future.get(10, TimeUnit.SECONDS);
     }
 }

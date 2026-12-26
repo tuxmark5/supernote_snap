@@ -14,6 +14,7 @@ mod grid;
 mod icon;
 mod region;
 mod rotation;
+mod selection;
 mod settings;
 mod snap;
 mod style;
@@ -27,6 +28,7 @@ pub use crate::{
     grid::Grid,
     icon::{ICON, icon},
     rotation::Rotation,
+    selection::align,
     settings::Settings,
     snap::{connect, is_tap, snap},
     style::{Style, UNITS_PER_PIXEL, bars, draw},

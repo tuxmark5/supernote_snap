@@ -10,7 +10,7 @@ use jni::{
 };
 
 use crate::{
-    Point, Rotation, Settings, Style, Template, card, draw, icon,
+    Grid, Line, Point, Rotation, Settings, Style, Template, align, card, draw, icon,
     panel::{self, Place, Pointer},
     preview::{self, Event, Finished, Options},
     region,
@@ -140,12 +140,45 @@ pub extern "system" fn Java_dev_linesnap_Snapper_isClosed<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_hasLines<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    settings: jint,
+) -> jboolean {
+    to_settings(settings).has_lines()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_linesnap_Snapper_isOn<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,
     settings: jint,
 ) -> jboolean {
     to_settings(settings).is_on()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_align<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    before: JIntArray<'local>,
+    after: JIntArray<'local>,
+    settings: jint,
+    template: jint,
+    rotation: jint,
+) -> JIntArray<'local> {
+    env.with_env(|env| -> Result<_> {
+        let (before, after) = (lines(env, &before)?, lines(env, &after)?);
+        let (width, height) = to_rotation(rotation).size();
+        let grid = |divisions| Grid::new(to_template(template), width, height, divisions);
+
+        let way = grid(to_settings(settings).divisions)
+            .zip(grid(2))
+            .and_then(|(grid, half)| align(&before, &after, &grid, &half));
+
+        way.map_or(Ok(JIntArray::default()), |way| points(env, &[way]))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -338,6 +371,16 @@ fn ints<'local>(env: &mut Env<'local>, values: &[jint]) -> Result<JIntArray<'loc
     let array = env.new_int_array(values.len())?;
     array.set_region(env, 0, values)?;
     Ok(array)
+}
+
+/// Undoes `points`, for lines.
+fn lines(env: &mut Env, array: &JIntArray) -> Result<Vec<Line>> {
+    let mut values = vec![0; array.len(env)?];
+    array.get_region(env, 0, &mut values)?;
+    let point = |x: jint, y: jint| Point { x: x.into(), y: y.into() };
+
+    let (lines, _) = values.as_chunks();
+    Ok(lines.iter().map(|&[ax, ay, bx, by]| [point(ax, ay), point(bx, by)]).collect())
 }
 
 /// An array of x, y, x, y…

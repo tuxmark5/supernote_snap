@@ -17,6 +17,10 @@ public abstract class HostCommonAPI {
             RequestHostCallback callback);
     public abstract void insertGeometry(PluginAppAPI app, ReadableMap geometry,
             RequestHostCallback callback);
+    public abstract void getLassoRect(PluginAppAPI app, RequestHostCallback callback);
+    public abstract void getLassoGeometries(PluginAppAPI app, RequestHostCallback callback);
+    public abstract void resizeLassoRect(PluginAppAPI app, ReadableMap rect, Integer degrees,
+            RequestHostCallback callback);
     public abstract void saveCurrentNote(PluginAppAPI app, RequestHostCallback callback);
     public abstract void registerPenUpListener(PluginAppAPI app, double id, String event, int order)
             throws Throwable;

@@ -8,6 +8,7 @@ no JS and as much as sensible in Rust.
 - `src/`: the Rust part.
   - `template.rs` has the kinds of templates, `grid.rs` their points and directions, `snap.rs`
     decides what a stroke becomes, `style.rs` makes the strokes of the other styles.
+  - `selection.rs` decides where a selection goes that the user moved.
   - `fill.rs` has the shades to fill shapes with, `region.rs` tells whether a shape is closed.
   - `settings.rs` is what the user can choose, `panel.rs` the popover to choose it with, `icon.rs`
     the pictures on it and in the toolbar, all drawn with `canvas.rs`.
@@ -21,7 +22,8 @@ no JS and as much as sensible in Rust.
 - `android/java/`: `Plugin.java` has the settings and connects the rest. `Host.java` is the API of
   the plugin host, `LineTool.java` runs the preview while snapping is on, `Line.java` is a finished
   line, `ToolbarButton.java` the button, `Popover.java` the window for the panel, `Touches.java`
-  knows where the button was tapped, `PenTouch.java` fakes a touch, `SnapModule.java` starts and
+  knows where the button was tapped, `Selection.java` moves what the lasso has selected,
+  `ToolWatch.java` knows which tool is selected, `PenTouch.java` fakes a touch, `SnapModule.java` starts and
   stops it all.
 - `android/stubs/`: signatures of the host's classes, only to compile against.
 - `android/installer/`: an app that `build.nu --install` puts on the tablet for a moment. It asks
@@ -48,6 +50,31 @@ cannot undo that.
   that is open by less than that still floods the page.
 - `replay.rs` has patterns that draw shapes and tap into them.
 - Plugins are kept from reading the fill back, and `generateLayerPreviewImage` takes 0.8 s.
+
+## Tools
+
+The plugin only takes the pen while a pen is selected in the note app, not an eraser or the lasso.
+Plugins cannot ask for that (`getPenInfo` has the last pen). But the note app logs what it tells
+`com.ratta.drawpath`, and the host runs as the system, which may read the log of all apps. So
+`ToolWatch` follows `logcat` for the tag `HandWriteClient`: `sendPenInfo`, `sendRegionInfo` (lasso),
+`sendEraserInfo` and `sendRecognitionEraserInfo`. The other eraser messages come with any tool. Should
+a firmware update change that, every tool counts as a pen, and draws lines while the grid is on.
+
+## Moves
+
+`Selection.java` looks at the selection some time after the pen was lifted (25 ms) and moves it with
+`resizeLassoRect`. The note app only changes the page when the selection ends, so that is a single
+step to undo.
+
+- `getLassoRect` always has the bounds from when it was selected, `getLassoGeometries` the lines as
+  they are now. Comparing the lines tells how far it was moved; without lines nothing does.
+- The note app pastes when a stroke of the lasso is no larger than 30 pixels, with the copy centered
+  there. Hence a new selection after a tap counts as pasted, and snaps without being moved.
+- While a selection ends, the lines are reported as moved twice as far. Moving it then has had no
+  effect.
+- `adb shell input` makes no pen touches, and the lasso reads the pen itself. A test build can select
+  with `lassoElements` and drag with touches like those of `PenTouch`, but those do not reach
+  `onPenEvent`, which gets what the host reads from the real pen. So pasting takes a real pen.
 
 ## Templates
 
@@ -96,8 +123,6 @@ note is in front, as the block holds for all apps.
 - The list of files is upright, so the screen turns while a note opens. With the rotation of before,
   the preview looks right but the line is added outside of the page and vanishes. Hence the
   `DisplayListener` in `LineTool`.
-- Plugins cannot tell whether an eraser is selected (`getPenInfo` has the last pen), so dragging one
-  draws.
 - The note app allows the pen again at times, such as after a change of pens or pages, hence
   `updateWritable` whenever the pen comes near (`Event::Near`). It also does so 20 ms into the first
   stroke after the note was opened or came back (`isOnResumePenDown`), which leaves a dot in the

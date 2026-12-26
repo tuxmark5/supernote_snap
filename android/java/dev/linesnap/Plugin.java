@@ -20,24 +20,34 @@ final class Plugin {
     static final String TAG = "line-snap";
     /** How long to wait for another line before saving, in milliseconds. */
     private static final int SAVE_DELAY = 2000;
+    /**
+     * When to look at the selection after the pen was lifted, in milliseconds. Dragged ones should
+     * snap at once, but new ones take the note app a while.
+     */
+    private static final int[] SELECTION_TIMES = {80, 250, 700};
 
     private final ReactApplicationContext context;
     private final Display display;
     private final Host host;
     private final ToolbarButton button;
     private final Touches touches = new Touches();
+    private final Selection selection;
+    private final ToolWatch toolWatch = new ToolWatch(this::onTool);
 
     // What may take a while, one thing at a time. Button events look at some of it too.
     private final HandlerThread thread = new HandlerThread(TAG);
     private Handler worker;
     private final Runnable save = () -> run(this::saveNote);
     private final Runnable readTemplate = () -> run(this::readTemplate);
+    private final Runnable moveSelection = () -> run(this::moveSelection);
     /** The name of the template of the page, as last seen. */
     private String template = "";
     /** What the user chose, for `Snapper`; off at first. */
     private volatile int settings;
     /** Drawn whenever the settings change, for the popover to open at once. */
     private volatile Bitmap panel;
+    /** What is selected in the note app. */
+    private volatile ToolWatch.Tool noteTool = ToolWatch.Tool.PEN;
     /** Where the button was tapped last, if known. */
     private volatile Point tapped;
 
@@ -56,6 +66,7 @@ final class Plugin {
                 .getDefaultDisplay();
         host = new Host(context);
         button = new ToolbarButton(host.app);
+        selection = new Selection(host);
     }
 
     void start() {
@@ -88,6 +99,7 @@ final class Plugin {
                 closePopover();
             }
         });
+        toolWatch.start();
         host.listen(this::onEvent);
         post(() -> {
             host.mount();
@@ -101,6 +113,7 @@ final class Plugin {
     }
 
     void stop() {
+        toolWatch.stop();
         mainThread.post(this::closePopover);
         mainThread.post(tool::stop);
         thread.quitSafely();
@@ -141,8 +154,16 @@ final class Plugin {
     private void onPenEvent(ReadableMap event) {
         String type = event.getString("type");
         if ("motion_event".equals(type)) {
-            if (touches.add(event.getMap("data"))) {
-                mainThread.post(tool::onPenDown);
+            switch (touches.add(event.getMap("data"))) {
+                case PEN_DOWN:
+                    worker.removeCallbacks(moveSelection);
+                    mainThread.post(tool::onPenDown);
+                    break;
+                case PEN_UP:
+                    onPenUp();
+                    break;
+                default:
+                    break;
             }
         } else if ("event_pen_up".equals(type)) {
             ReadableArray elements = event.getArray("data");
@@ -154,13 +175,31 @@ final class Plugin {
         }
     }
 
+    private void onTool(ToolWatch.Tool noteTool) {
+        Log.i(TAG, "tool: " + noteTool);
+        this.noteTool = noteTool;
+        mainThread.post(() -> tool.setPenSelected(noteTool == ToolWatch.Tool.PEN));
+    }
+
+    private void onPenUp() {
+        if (Snapper.hasLines(settings) && noteTool == ToolWatch.Tool.LASSO) {
+            for (int time : SELECTION_TIMES) {
+                worker.postDelayed(moveSelection, time);
+            }
+        }
+    }
+
+    private void moveSelection() throws Exception {
+        selection.update(settings, display.getRotation(), touches.isPenTap());
+    }
+
     /** The note app drew something after all. */
     private void onNoteDrawn(String[] uuids) {
         for (String uuid : uuids) {
             // The host keeps it until then.
             host.app.removeTrail(uuid);
         }
-        if (Snapper.isOn(settings)) {
+        if (Snapper.isOn(settings) && noteTool == ToolWatch.Tool.PEN) {
             Log.i(TAG, "the pen was not blocked");
             mainThread.post(tool::updateWritable);
         }
@@ -216,6 +255,7 @@ final class Plugin {
 
     private void choose(int chosen) throws Exception {
         boolean isAllowed = !Snapper.isOn(chosen) || host.isAllowed();
+        selection.forget();
         settings = isAllowed ? chosen : Snapper.turnOff(chosen);
         button.show(settings);
         panel = Popover.drawPanel(settings);

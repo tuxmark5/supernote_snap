@@ -28,13 +28,15 @@ That is one step to undo. Anything drawn all around counts, whatever the style o
 tap with another shade changes it. Taps outside of closed shapes do nothing. No lines are drawn
 meanwhile; choosing something in the other rows, or the same shade again, goes back to them.
 
-It starts out under *Plugins*: to have it on the toolbar itself, add it there with *Customize
-Toolbar*.
+While the grid is on, selections of the lasso stay on it too: lines that you move go to the grid when
+you lift the pen, and copies as soon as you paste them. They move by whole cells, or by halves with the
+half grid. Undo takes back the whole move. Resized or turned selections and those without lines stay
+where you put them.
 
 While the grid is on, the pen draws lines only: a preview shows the line between the nearest points
 of the grid, and lifting the pen adds it to the page, as one step to undo. Strokes that are too
-short, or (unless any direction is on) too far from horizontal and vertical, add nothing. The
-erasers do not work either: turn it off to erase or write. Dashes and dots keep their places on the
+short, or (unless any direction is on) too far from horizontal and vertical, add nothing. Erasers and
+the lasso work as usual. To write, turn it off. Dashes and dots keep their places on the
 grid whatever the width of the pen. The positions are those of the 5 mm template, on pages with
 other templates too, except for the 5 mm dots and the isometric ones, which have their own.
 
