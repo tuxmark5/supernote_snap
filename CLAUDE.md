@@ -1,6 +1,6 @@
 # supernote_snap
 
-A Supernote plugin that draws lines on the grid of the template. Follow `STYLE.md`. The user wants
+*SnapSnap*, a Supernote plugin that draws lines on the grid of the template. Follow `STYLE.md`. The user wants
 no JS and as much as sensible in Rust.
 
 ## Layout
@@ -58,8 +58,9 @@ page (1872x1404 for landscape ones).
 - Nothing tells about turned pages, so `LineTool.onNear` asks for the template whenever the pen
   comes near and every 0.2 s while it stays (`Host.readTemplate`, 18 ms). A stroke that began before
   the answer snaps anew.
-- Templates are known by name: `user_h_isometric_5mm_black` for that file on a landscape page. Any
-  other counts as the 5 mm grid.
+- Templates are known by name: `user_h_isometric_5mm_black` for that file on a landscape page,
+  `style_h_5mm_dots` for the dots of the note app, which are half a cell away from its grid. Any other
+  counts as the 5 mm grid. That fits the 10 mm grid, but not the engineering grid.
 - Another one takes a variant of `Template` with its name and pitch, and its points and directions
   in `grid.rs`.
 

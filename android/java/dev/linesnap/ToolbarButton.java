@@ -48,7 +48,7 @@ final class ToolbarButton {
 
         WritableMap button = Arguments.createMap();
         button.putInt("id", ID);
-        button.putString("name", "Line Snap");
+        button.putString("name", "SnapSnap");
         button.putString("icon", folder.resolve(ICONS[icon]).toString());
         button.putInt("showType", 0);
 

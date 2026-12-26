@@ -229,7 +229,7 @@ final class Plugin {
         mainThread.post(() -> tool.set(allowed, place));
         Log.i(TAG, Snapper.describe(settings));
         if (!isAllowed) {
-            host.showDialog("Line Snap needs to read and change the note");
+            host.showDialog("SnapSnap needs to read and change the note");
         }
     }
 

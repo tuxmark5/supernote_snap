@@ -30,8 +30,8 @@ impl Grid {
         let divisions = divisions.max(1);
 
         let (points, axes) = match template {
-            Template::Square => (
-                square(width, height, divisions)?,
+            Template::Square | Template::Dots => (
+                square(template, width, height, divisions)?,
                 vec![(1.0, 0.0), (0.0, 1.0)],
             ),
 
@@ -111,18 +111,21 @@ fn isometric(width: u32, height: u32, divisions: u32) -> Option<Vec<Point>> {
     Some(points.collect())
 }
 
-fn square(width: u32, height: u32, divisions: u32) -> Option<Vec<Point>> {
-    // Where the template has its first line and how many there are, across and down.
-    let ((left, columns), (top, rows)) = match (width, height) {
-        (1404, 1872) => ((52, 23), (50, 31)),
-        (1872, 1404) => ((50, 31), (53, 23)),
+fn square(template: Template, width: u32, height: u32, divisions: u32) -> Option<Vec<Point>> {
+    // Where the template has its first line and how many there are, across and down. The middle of
+    // dots is between two pixels.
+    let ((left, columns), (top, rows)) = match (template, width, height) {
+        (Template::Dots, 1404, 1872) => ((22.5, 24), (21.5, 32)),
+        (Template::Dots, 1872, 1404) => ((21.5, 32), (23.5, 24)),
+        (_, 1404, 1872) => ((52.0, 23), (50.0, 31)),
+        (_, 1872, 1404) => ((50.0, 31), (53.0, 23)),
         _ => return None,
     };
 
-    let pitch = Template::Square.pitch() / f64::from(divisions);
+    let pitch = template.pitch() / f64::from(divisions);
 
-    let positions = |first: u32, lines: u32| {
-        (0..=(lines - 1) * divisions).map(move |i| f64::from(first) + pitch * f64::from(i))
+    let positions = |first: f64, lines: u32| {
+        (0..=(lines - 1) * divisions).map(move |i| first + pitch * f64::from(i))
     };
 
     let points =
@@ -159,6 +162,25 @@ mod tests {
         );
 
         assert_eq!(Grid::new(Template::Square, 1920, 2560, 1), None);
+    }
+
+    #[test]
+    fn matches_the_dots() {
+        for (size, first, last) in [
+            ((1404, 1872), (22.5, 21.5), (1379.5, 1850.5)),
+            ((1872, 1404), (21.5, 23.5), (1850.5, 1380.5)),
+        ] {
+            let grid = Grid::new(Template::Dots, size.0, size.1, 1).unwrap();
+            assert_eq!(ends(&grid.points), [first, last].map(point));
+            assert_eq!(grid.points.len(), 24 * 32);
+            let size = (size.0 as i32, size.1 as i32);
+
+            for p in &grid.points {
+                let (x, y) = (p.x as i32, p.y as i32);
+                assert!(Template::Dots.has_line(x, y, size));
+                assert!(Template::Dots.has_line(x + 1, y + 1, size));
+            }
+        }
     }
 
     #[test]
