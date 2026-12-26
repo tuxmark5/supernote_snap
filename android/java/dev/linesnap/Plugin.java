@@ -190,7 +190,7 @@ final class Plugin {
     }
 
     private void moveSelection() throws Exception {
-        selection.update(settings, display.getRotation(), touches.isPenTap());
+        selection.update(settings, display.getRotation(), touches.lastStroke());
     }
 
     /** The note app drew something after all. */

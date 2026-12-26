@@ -70,6 +70,11 @@ step to undo.
   they are now. Comparing the lines tells how far it was moved; without lines nothing does.
 - The note app pastes when a stroke of the lasso is no larger than 30 pixels, with the copy centered
   there. Hence a new selection after a tap counts as pasted, and snaps without being moved.
+- Of a copy, the host reports the bounds and lines of the original, plus how far the copy was moved
+  since it was pasted, but not where that was. `resizeLassoRect` takes an absolute place though. So
+  `Selection.begin` moves a copy to a point of the grid near the pen, and learns the rest from how far
+  the lines went. Without that, a dragged copy jumps onto the original or off the page.
+- A drag begins at the selection. If the pen came down elsewhere, `Selection` leaves it alone.
 - While a selection ends, the lines are reported as moved twice as far. Moving it then has had no
   effect.
 - `adb shell input` makes no pen touches, and the lasso reads the pen itself. A test build can select

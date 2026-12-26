@@ -29,6 +29,22 @@ final class Touches {
 
     enum Event { PEN_DOWN, PEN_UP, OTHER }
 
+    static final class Stroke {
+        /** On the upright screen, however it is turned. */
+        final Point start;
+        private final Rect around;
+
+        private Stroke(Point start) {
+            this.start = start;
+            around = new Rect(start.x, start.y, start.x, start.y);
+        }
+
+        /** Whether the pen hardly moved. */
+        boolean isTap() {
+            return around.width() <= TAP_SIZE && around.height() <= TAP_SIZE;
+        }
+    }
+
     private static final class Touch {
         /** On the upright screen, however it is turned. */
         Point point;
@@ -36,8 +52,7 @@ final class Touches {
     }
 
     private final Touch pen = new Touch();
-    /** Around all of the stroke. */
-    private final Rect stroke = new Rect();
+    private volatile Stroke stroke = new Stroke(new Point());
     private final Touch finger = new Touch();
 
     /** Takes the data of a `motion_event`. */
@@ -48,9 +63,9 @@ final class Touches {
         boolean isPen = pointer.getInt("toolType") == MotionEvent.TOOL_TYPE_STYLUS;
         Point point = new Point((int) pointer.getDouble("x"), (int) pointer.getDouble("y"));
         if (isPen && action == MotionEvent.ACTION_DOWN) {
-            stroke.set(point.x, point.y, point.x, point.y);
+            stroke = new Stroke(point);
         } else if (isPen) {
-            stroke.union(point.x, point.y);
+            stroke.around.union(point.x, point.y);
         }
         if (action == MotionEvent.ACTION_MOVE) {
             return Event.OTHER;
@@ -64,9 +79,9 @@ final class Touches {
         return action == MotionEvent.ACTION_DOWN ? Event.PEN_DOWN : Event.PEN_UP;
     }
 
-    /** Whether the last stroke of the pen hardly moved. */
-    synchronized boolean isPenTap() {
-        return stroke.width() <= TAP_SIZE && stroke.height() <= TAP_SIZE;
+    /** The last one of the pen, which does not change once that is lifted. */
+    Stroke lastStroke() {
+        return stroke;
     }
 
     /**

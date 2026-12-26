@@ -213,6 +213,18 @@ pub extern "system" fn Java_dev_linesnap_Snapper_icon<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_toScreen<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    x: jint,
+    y: jint,
+    rotation: jint,
+) -> JIntArray<'local> {
+    env.with_env(|env| points(env, &[to_rotation(rotation).turn_upright(x, y)]))
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_linesnap_Snapper_isRight<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,

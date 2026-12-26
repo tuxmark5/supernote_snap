@@ -77,6 +77,9 @@ final class Snapper {
     /** The pixels of the icon for the toolbar. */
     static native int[] icon(int settings);
 
+    /** Where a position of the upright screen is on the screen as turned, as x and y. */
+    static native int[] toScreen(int x, int y, int rotation);
+
     /** Whether a position of the upright screen is in the right half of the screen as turned. */
     static native boolean isRight(int x, int y, int rotation);
 
