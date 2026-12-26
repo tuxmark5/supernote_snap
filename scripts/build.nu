@@ -8,7 +8,7 @@ const REACT = '0.79.2'
 
 def main [
     --install (-i), # install it on the tablet connected with adb
-    --replay, # can draw lines by itself, see src/replay.rs
+    --replay, # can draw lines by itself, see src/preview/replay.rs
     --push (-p), # only copy it to MyStyle on the tablet, to install by hand
 ] {
     cd $DIR
@@ -67,7 +67,8 @@ def main [
     }
 }
 
-# Installs what was pushed before, with an app that only stays on the tablet for as long as it is needed.
+# Installs what was pushed before, with an app that only stays on the tablet for as long as it is
+# needed.
 def install-plugin [tools: path, platform: path, jar: path, work: path] {
     let installer = $work | path join installer.apk
     let classes = $work | path join classes

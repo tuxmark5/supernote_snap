@@ -1,9 +1,9 @@
 {
   "name": "SnapSnap",
-  "desc": "Snaps horizontal and vertical lines to the 5 mm grid or dots, or half of it, also dashed, dotted or double",
+  "desc": "Draws straight lines on the 5 mm grid, dots or an isometric template: solid, dashed, dotted or double. Also fills shapes",
   "iconPath": "/icon_off.png",
-  "versionName": "0.14.2",
-  "versionCode": "41",
+  "versionName": "0.14.3",
+  "versionCode": "42",
   "pluginID": "1adkbh3m5ko3fuxs",
   "pluginKey": "supernote_snap",
   "jsMainPath": "index",

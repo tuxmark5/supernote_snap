@@ -1,4 +1,4 @@
-use std::{io::Result, time::Duration};
+use std::{collections::VecDeque, io::Result, time::Duration};
 
 use supernote_ink::{Sample, now};
 
@@ -64,6 +64,9 @@ pub struct Follower {
     /// The first point of a line that waits for the second.
     mark: Option<Mark>,
 
+    /// Finished strokes that were not returned yet: several may end before anyone looks.
+    finished: VecDeque<Event>,
+
     /// How many lines there were.
     count: i32,
 
@@ -78,6 +81,7 @@ impl Follower {
             input: Input::open()?,
             stroke: None,
             mark: None,
+            finished: VecDeque::new(),
             count: 0,
             near: Duration::ZERO,
         })
@@ -85,7 +89,9 @@ impl Follower {
 
     /// Waits a moment for the pen. Takes which lines were added or given up.
     pub fn step(&mut self, options: Options, added: &[(i32, bool)]) -> Result<Option<Event>> {
-        let timeout = if self.overlay.is_idle() {
+        let timeout = if !self.finished.is_empty() {
+            Duration::ZERO
+        } else if self.overlay.is_idle() {
             TIMEOUT
         } else {
             REPAIR_INTERVAL
@@ -94,7 +100,7 @@ impl Follower {
         let mut samples = Vec::new();
         self.input.read(timeout, &mut samples)?;
 
-        let finished = self.follow(&samples, options);
+        self.follow(&samples, options);
 
         // It would stay forever if the user has changed their mind, or turned the page.
         if self.mark.take_if(|mark| !mark.is_wanted(options)).is_some() {
@@ -111,28 +117,25 @@ impl Follower {
             stroke.delays.extend(delay);
         }
 
-        if let Some(finished) = finished {
-            return Ok(Some(finished));
+        if let Some(event) = self.finished.pop_front() {
+            return Ok(Some(event));
         }
 
         Ok(self.is_near(&samples).then_some(Event::Near))
     }
 
-    /// Moves the stroke along. Returns what it was once the pen was lifted.
-    fn follow(&mut self, samples: &[Sample], options: Options) -> Option<Event> {
-        let mut finished = None;
-
+    /// Moves the stroke along, and finishes it once the pen was lifted.
+    fn follow(&mut self, samples: &[Sample], options: Options) {
         for sample in samples {
             if sample.is_touching {
                 self.stroke
                     .get_or_insert_with(|| Stroke::new(sample, options, self.mark.take()))
                     .move_to(sample);
             } else if let Some(stroke) = self.stroke.take() {
-                finished = self.finish(stroke, options);
+                let event = self.finish(stroke, options);
+                self.finished.extend(event);
             }
         }
-
-        finished
     }
 
     fn finish(&mut self, mut stroke: Stroke, options: Options) -> Option<Event> {
