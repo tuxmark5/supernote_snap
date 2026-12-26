@@ -2,6 +2,9 @@
 name = "supernote_snap"
 version = "0.14.3"
 edition = "2024"
+description = "A plugin for the Supernote Nomad that draws straight lines on the grid of the template"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/tuxmark5/supernote_snap"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -13,7 +16,7 @@ replay = ["dep:libc"]
 [dependencies]
 jni = "0.22"
 libc = { version = "0.2", optional = true }
-supernote_ink = { path = "../supernote_ink" }
+supernote_ink = { git = "https://github.com/tuxmark5/supernote_ink" }
 
 [profile.release]
 strip = true

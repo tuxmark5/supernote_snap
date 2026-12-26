@@ -60,3 +60,7 @@ To install it by hand, copy it to `MyStyle` (`--push` does) and use Settings > A
 Plugin.
 
 Tested on a Nomad with Chauvet `E103.2612031001`.
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
