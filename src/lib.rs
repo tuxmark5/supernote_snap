@@ -19,6 +19,7 @@ mod settings;
 mod snap;
 mod style;
 mod template;
+mod view;
 
 /**************************************************************************************************/
 
@@ -33,6 +34,7 @@ pub use crate::{
     snap::{connect, is_tap, snap},
     style::{Style, UNITS_PER_PIXEL, bars, draw},
     template::Template,
+    view::View,
 };
 
 /**************************************************************************************************/

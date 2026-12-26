@@ -11,6 +11,8 @@ pub struct Rotation(u32);
 impl Rotation {
     pub const fn new(quarters: u32) -> Self { Self(quarters % 4) }
 
+    pub fn quarters(self) -> u32 { self.0 }
+
     /// The width and height of the screen as turned.
     pub fn size(self) -> (u32, u32) {
         let (long, short) = (WIDTH as u32, HEIGHT as u32);

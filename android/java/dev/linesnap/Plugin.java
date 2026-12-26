@@ -32,7 +32,18 @@ final class Plugin {
     private final ToolbarButton button;
     private final Touches touches = new Touches();
     private final Selection selection;
-    private final ToolWatch toolWatch = new ToolWatch(this::onTool);
+    private final NoteLog noteLog = new NoteLog(new NoteLog.Listener() {
+        @Override
+        public void onTool(NoteLog.Tool tool) {
+            setTool(tool);
+        }
+
+        @Override
+        public void onView(int mode, int x, int y) {
+            noteView = new int[] {mode, x, y};
+            mainThread.post(() -> tool.updateView());
+        }
+    });
 
     // What may take a while, one thing at a time. Button events look at some of it too.
     private final HandlerThread thread = new HandlerThread(TAG);
@@ -47,7 +58,9 @@ final class Plugin {
     /** Drawn whenever the settings change, for the popover to open at once. */
     private volatile Bitmap panel;
     /** What is selected in the note app. */
-    private volatile ToolWatch.Tool noteTool = ToolWatch.Tool.PEN;
+    private volatile NoteLog.Tool noteTool = NoteLog.Tool.PEN;
+    /** What the note app says about its view: the mode, x and y for `Snapper.view`. */
+    private volatile int[] noteView = {0, 0, 0};
     /** Where the button was tapped last, if known. */
     private volatile Point tapped;
 
@@ -72,7 +85,7 @@ final class Plugin {
     void start() {
         thread.start();
         worker = new Handler(thread.getLooper());
-        tool = new LineTool(context, new LineTool.Listener() {
+        tool = new LineTool(context, this::view, new LineTool.Listener() {
             @Override
             public void onStart() {
                 post(Plugin.this::readPen);
@@ -99,7 +112,7 @@ final class Plugin {
                 closePopover();
             }
         });
-        toolWatch.start();
+        noteLog.start();
         host.listen(this::onEvent);
         post(() -> {
             host.mount();
@@ -113,7 +126,7 @@ final class Plugin {
     }
 
     void stop() {
-        toolWatch.stop();
+        noteLog.stop();
         mainThread.post(this::closePopover);
         mainThread.post(tool::stop);
         thread.quitSafely();
@@ -175,14 +188,20 @@ final class Plugin {
         }
     }
 
-    private void onTool(ToolWatch.Tool noteTool) {
+    private void setTool(NoteLog.Tool noteTool) {
         Log.i(TAG, "tool: " + noteTool);
         this.noteTool = noteTool;
-        mainThread.post(() -> tool.setPenSelected(noteTool == ToolWatch.Tool.PEN));
+        mainThread.post(() -> tool.setPenSelected(noteTool == NoteLog.Tool.PEN));
+    }
+
+    /** Which part of the page is on the screen, for `Snapper`. */
+    private int view() {
+        int[] view = noteView;
+        return Snapper.view(display.getRotation(), view[0], view[1], view[2]);
     }
 
     private void onPenUp() {
-        if (Snapper.hasLines(settings) && noteTool == ToolWatch.Tool.LASSO) {
+        if (Snapper.hasLines(settings) && noteTool == NoteLog.Tool.LASSO) {
             for (int time : SELECTION_TIMES) {
                 worker.postDelayed(moveSelection, time);
             }
@@ -190,7 +209,7 @@ final class Plugin {
     }
 
     private void moveSelection() throws Exception {
-        selection.update(settings, display.getRotation(), touches.lastStroke());
+        selection.update(settings, view(), touches.lastStroke());
     }
 
     /** The note app drew something after all. */
@@ -199,7 +218,7 @@ final class Plugin {
             // The host keeps it until then.
             host.app.removeTrail(uuid);
         }
-        if (Snapper.isOn(settings) && noteTool == ToolWatch.Tool.PEN) {
+        if (Snapper.isOn(settings) && noteTool == NoteLog.Tool.PEN) {
             Log.i(TAG, "the pen was not blocked");
             mainThread.post(tool::updateWritable);
         }
@@ -310,9 +329,11 @@ final class Plugin {
             return;
         }
         long begin = System.nanoTime();
-        boolean isClosed = Snapper.isClosed(x, y, template, display.getRotation());
+        int view = view();
+        boolean isClosed = Snapper.isClosed(x, y, template, view);
         String checked = millis(begin);
-        boolean isFilled = isClosed && host.fill(x, y, color);
+        int[] at = Snapper.toCanvas(x, y, view);
+        boolean isFilled = isClosed && host.fill(at[0], at[1], color);
         Log.i(TAG, "fill at " + x + ", " + y + " with " + color + ": closed " + isClosed
                 + ", filled " + isFilled + ", checked in " + checked + ", all in "
                 + millis(begin));

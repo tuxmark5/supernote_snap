@@ -128,7 +128,10 @@ final class Host {
                 HostCommonAPI.getInstance().insertGeometry(app, map, callback));
     }
 
-    /** Fills what is drawn around a point, as one step to undo. False if that is not possible. */
+    /**
+     * Fills what is drawn around a point, as one step to undo. False if that is not possible.
+     * Unlike the other calls, this one takes what `Snapper.toCanvas` returns.
+     */
     boolean fill(int x, int y, int color) throws Exception {
         WritableMap point = Arguments.createMap();
         point.putInt("x", x);

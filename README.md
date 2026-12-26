@@ -41,6 +41,9 @@ and the lasso work as usual. To write, turn it off. Dashes and dots keep their p
 whatever the width of the pen. The positions are those of the 5 mm template, on pages with other
 templates too, except for the 5 mm dots and the isometric ones, which have their own.
 
+All of this also works on pages that are not turned like the screen, which the note app shows larger
+and with a scroll bar.
+
 ## Isometric template
 
 `templates/` has templates for landscape pages: triangles with sides of 5 mm. Copy them to `MyStyle`

@@ -17,13 +17,15 @@ The user wants no JS and as much as sensible in Rust.
     those on the display until the note app has the line (`settling.rs`). `replay.rs` draws by
     itself in test builds.
   - `card.rs` shows the panel in the ink until its window is there.
-  - `rotation.rs` converts between the panel, the screen as turned, and touches.
+  - `rotation.rs` converts between the panel, the screen as turned, and touches; `view.rs` between
+    the screen and the page.
   - `android.rs` has the native methods of `Snapper.java`.
 - `android/java/`: `Plugin.java` has the settings and connects the rest. `Host.java` is the API of
   the plugin host, `LineTool.java` runs the preview while snapping is on, `Line.java` is a finished
   line, `ToolbarButton.java` the button, `Popover.java` the window for the panel, `Touches.java`
   knows where the button was tapped, `Selection.java` moves what the lasso has selected,
-  `ToolWatch.java` knows which tool is selected, `PenTouch.java` fakes a touch, `SnapModule.java`
+  `NoteLog.java` knows which tool is selected and which part
+  of the page shows, `PenTouch.java` fakes a touch, `SnapModule.java`
   starts and stops it all.
 - `android/stubs/`: signatures of the host's classes, only to compile against.
 - `android/installer/`: an app that `build.nu --install` puts on the tablet for a moment. It asks
@@ -56,10 +58,24 @@ cannot undo that.
 The plugin only takes the pen while a pen is selected in the note app, not an eraser or the lasso.
 Plugins cannot ask for that (`getPenInfo` has the last pen). But the note app logs what it tells
 `com.ratta.drawpath`, and the host runs as the system, which may read the log of all apps. So
-`ToolWatch` follows `logcat` for the tag `HandWriteClient`: `sendPenInfo`, `sendRegionInfo` (lasso),
+`NoteLog` follows `logcat` for the tag `HandWriteClient`: `sendPenInfo`, `sendRegionInfo` (lasso),
 `sendEraserInfo` and `sendRecognitionEraserInfo`. The other eraser messages come with any tool.
 Should a firmware update change that, every tool counts as a pen, and draws lines while the grid is
 on.
+
+## Views
+
+A page on its side opened on an upright screen, or the other way round, is shown 4/3 as large, and
+the user moves it with two fingers. Lines, selections and the grid are in pixels of the page, the
+pen and the ink in those of the screen; `View` converts. For Java it is a number, like settings.
+
+- `NoteLog` has it from `sendAddressRecognitionMode: value: MODE point: Point(X, Y)`: 1000 or 2000
+  (turned page) plus the angle of the screen, and how far the page was moved, in pixels of the
+  screen. It is logged after each page is opened and all the time while it moves.
+- `insertGeometry` and the calls for the lasso take pixels of the page, but `fillRegionByPoint`
+  those of the enlarged page (`View::to_canvas`). With the wrong ones, a fill floods the page.
+- Forcing the rotation with `adb shell cmd window set-user-rotation` does not turn the note app: it
+  goes by the sensor.
 
 ## Moves
 

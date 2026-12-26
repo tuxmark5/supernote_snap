@@ -3,7 +3,7 @@ use std::time::Duration;
 use supernote_ink::{HEIGHT, Sample, WIDTH, now};
 
 use crate::{
-    Grid, Line, Point, Rotation, Settings, Template, connect, is_tap,
+    Grid, Line, Point, Settings, Template, View, connect, is_tap,
     preview::{Pixels, raster},
     snap,
 };
@@ -32,7 +32,9 @@ pub struct Options {
     /// In the units of the note.
     pub thickness: f64,
 
-    pub rotation: Rotation,
+    /// Which part of the page is on the screen.
+    pub view: View,
+
     pub is_toolbar_right: bool,
 
     /// Something else is open that takes the pen.
@@ -44,11 +46,11 @@ pub struct Options {
 /// A point of the grid that was tapped.
 #[derive(Clone, Copy, Debug)]
 pub struct Mark {
-    /// On the screen.
+    /// On the page.
     point: Point,
 
     template: Template,
-    rotation: Rotation,
+    view: View,
     begin: Duration,
 }
 
@@ -58,14 +60,14 @@ impl Mark {
             && options.settings.has_lines()
             && !options.is_busy
             && options.template == self.template
-            && options.rotation == self.rotation
+            && options.view == self.view
             && now().saturating_sub(self.begin) < MARK_TIME
     }
 }
 
 /**************************************************************************************************/
 
-/// What a stroke stands for, on the screen.
+/// What a stroke stands for, on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shape {
     Dot(Point),
@@ -82,7 +84,7 @@ pub struct Stroke {
     pub delays: Vec<Duration>,
 
     template: Template,
-    rotation: Rotation,
+    view: View,
     begin: Duration,
 
     /// Whether it began where lines may be drawn.
@@ -92,7 +94,7 @@ pub struct Stroke {
     start: Point,
     end: Point,
 
-    /// Where the line begins if that was tapped before.
+    /// Where the line begins if that was tapped before, on the page.
     from: Option<Point>,
 
     shape: Option<Shape>,
@@ -103,8 +105,8 @@ pub struct Stroke {
 
 impl Stroke {
     pub fn new(sample: &Sample, options: Options, mark: Option<Mark>) -> Self {
-        let start = options.rotation.to_screen(sample.x, sample.y);
-        let (width, _) = options.rotation.size();
+        let start = options.view.rotation.to_screen(sample.x, sample.y);
+        let (width, _) = options.view.rotation.size();
 
         let is_on_toolbar = if options.is_toolbar_right {
             start.x > f64::from(width) - TOOLBAR
@@ -116,7 +118,7 @@ impl Stroke {
             pixels: Pixels::new(),
             delays: Vec::new(),
             template: options.template,
-            rotation: options.rotation,
+            view: options.view,
             begin: now(),
             is_allowed: !is_on_toolbar && !options.is_busy && !sample.is_eraser,
             start,
@@ -131,6 +133,7 @@ impl Stroke {
         self.is_allowed && now().saturating_sub(self.begin) < time
     }
 
+    /// On the page.
     pub fn line(&self) -> Option<Line> {
         match self.shape? {
             Shape::Dot(_) => None,
@@ -145,7 +148,7 @@ impl Stroke {
             Shape::Dot(point) if self.from.is_none() => Some(Mark {
                 point,
                 template: self.template,
-                rotation: self.rotation,
+                view: self.view,
                 begin: now(),
             }),
 
@@ -153,7 +156,7 @@ impl Stroke {
         }
     }
 
-    /// Where to fill the page, if the stroke was a tap and meant for that.
+    /// Where on the screen to fill the page, if the stroke was a tap and meant for that.
     pub fn filling(&self, settings: Settings) -> Option<Point> {
         let (dx, dy) = (self.end.x - self.start.x, self.end.y - self.start.y);
         let is_tap = dx.hypot(dy) <= MAX_TAP;
@@ -161,13 +164,18 @@ impl Stroke {
     }
 
     pub fn move_to(&mut self, sample: &Sample) {
-        self.end = self.rotation.to_screen(sample.x, sample.y);
+        self.end = self.view.rotation.to_screen(sample.x, sample.y);
     }
 
     /// Snaps it again. Returns whether it looks different.
     pub fn update(&mut self, options: Options) -> bool {
-        // The page may have been turned just before.
+        // The page may have been turned or moved just before.
         self.template = options.template;
+
+        if options.view.rotation == self.view.rotation {
+            self.view = options.view;
+        }
+
         self.shape = self.snap(options.settings);
         let drawn = self.shape.map(|shape| (shape, options));
 
@@ -185,32 +193,34 @@ impl Stroke {
             return None;
         }
 
-        let (width, height) = self.rotation.size();
+        let (width, height) = self.view.page_size();
+        let [start, end] = [self.start, self.end].map(|p| self.view.to_page(p));
         let grid = Grid::new(self.template, width, height, settings.divisions)?;
 
         let line = match self.from {
-            Some(from) => connect(from, self.end, &grid, settings.is_free),
-            None => snap(self.start, self.end, &grid, settings.is_free),
+            Some(from) => connect(from, end, &grid, settings.is_free),
+            None => snap(start, end, &grid, settings.is_free),
         };
 
-        let is_tap = settings.is_tapping && is_tap(self.start, self.end, &grid);
-        let point = self.from.or_else(|| is_tap.then(|| grid.snap(self.start)));
+        let is_tap = settings.is_tapping && is_tap(start, end, &grid);
+        let point = self.from.or_else(|| is_tap.then(|| grid.snap(start)));
         line.map(Shape::Line).or(point.map(Shape::Dot))
     }
 
     fn rasterize(&self, shape: Shape, options: Options) -> Pixels {
         let mut pixels = match shape {
-            Shape::Dot(point) => raster::dot(point, options.thickness),
+            Shape::Dot(point) => raster::dot(point, options.thickness, self.view),
             Shape::Line(line) => raster::line(
                 line,
                 options.settings.style,
                 options.thickness,
                 options.template,
+                self.view,
             ),
         };
 
         for (x, y) in &mut pixels {
-            (*x, *y) = self.rotation.to_panel(*x, *y);
+            (*x, *y) = self.view.rotation.to_panel(*x, *y);
         }
 
         pixels.retain(|(x, y)| (0..WIDTH).contains(x) && (0..HEIGHT).contains(y));
@@ -225,7 +235,7 @@ impl Stroke {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fill, Style};
+    use crate::{Fill, Rotation, Style};
 
     const OPTIONS: Options = Options {
         settings: Settings {
@@ -237,7 +247,7 @@ mod tests {
         },
         template: Template::Square,
         thickness: 400.0,
-        rotation: Rotation::new(3),
+        view: View::whole(Rotation::new(3)),
         is_toolbar_right: false,
         is_busy: false,
     };
@@ -253,7 +263,7 @@ mod tests {
         to: (i32, i32),
         options: Options,
     ) -> Stroke {
-        let (x, y) = options.rotation.to_panel(from.0, from.1);
+        let (x, y) = options.view.rotation.to_panel(from.0, from.1);
 
         let sample = Sample {
             x,
@@ -370,6 +380,22 @@ mod tests {
         assert_eq!(mark.point, Point { x: 936.0, y: 702.0 });
         assert!(mark.is_wanted(tapping));
         assert!(!mark.is_wanted(Options { template: Template::Square, ..tapping }));
+    }
+
+    #[test]
+    fn follows_pages_that_are_moved() {
+        let view = |x| View::new(Rotation::new(0), 2000, (x, 0));
+        let moved = |x| Options { view: view(x), ..OPTIONS };
+        let ends = |stroke: &Stroke| stroke.line().map(|line| line.map(|p| (p.x, p.y)));
+
+        // On the page from (227, 289) to (699, 289): 4 / 3 of that on the screen, less the offset.
+        let mut stroke = stroke((310, 380), (940, 390), moved(0));
+        assert_eq!(ends(&stroke), Some([(227.0, 289.0), (699.0, 289.0)]));
+        assert!(stroke.pixels.iter().all(|&(_, y)| (1404 - 935..1404 - 300).contains(&y)));
+
+        // The offset is only known a moment later.
+        assert!(stroke.update(moved(600)));
+        assert_eq!(ends(&stroke), Some([(699.0, 289.0), (1171.0, 289.0)]));
     }
 
     #[test]

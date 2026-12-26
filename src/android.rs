@@ -1,4 +1,4 @@
-//! The native methods of `Snapper`. Settings are numbers from `Settings::to_bits`.
+//! The native methods of `Snapper`. Settings and views are numbers from their `to_bits`.
 
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use jni::{
 };
 
 use crate::{
-    Grid, Line, Point, Rotation, Settings, Style, Template, align, card, draw, icon,
+    Grid, Line, Point, Rotation, Settings, Style, Template, View, align, card, draw, icon,
     panel::{self, Place, Pointer},
     preview::{self, Event, Finished, Options},
     region,
@@ -39,7 +39,7 @@ pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
     settings: jint,
     template: jint,
     thickness: jint,
-    rotation: jint,
+    view: jint,
     is_toolbar_right: jboolean,
     is_busy: jboolean,
 ) {
@@ -49,7 +49,7 @@ pub extern "system" fn Java_dev_linesnap_Snapper_set<'local>(
         settings,
         template: to_template(template),
         thickness: thickness.into(),
-        rotation: to_rotation(rotation),
+        view: to_view(view),
         is_toolbar_right,
         is_busy,
     });
@@ -131,12 +131,12 @@ pub extern "system" fn Java_dev_linesnap_Snapper_isClosed<'local>(
     x: jint,
     y: jint,
     template: jint,
-    rotation: jint,
+    view: jint,
 ) -> jboolean {
     let at = Point { x: x.into(), y: y.into() };
 
     // Without the display, a fill can still be undone.
-    region::is_closed(at, to_template(template), to_rotation(rotation)).unwrap_or(true)
+    region::is_closed(at, to_template(template), to_view(view)).unwrap_or(true)
 }
 
 #[unsafe(no_mangle)]
@@ -165,11 +165,11 @@ pub extern "system" fn Java_dev_linesnap_Snapper_align<'local>(
     after: JIntArray<'local>,
     settings: jint,
     template: jint,
-    rotation: jint,
+    view: jint,
 ) -> JIntArray<'local> {
     env.with_env(|env| -> Result<_> {
         let (before, after) = (lines(env, &before)?, lines(env, &after)?);
-        let (width, height) = to_rotation(rotation).size();
+        let (width, height) = to_view(view).page_size();
         let grid = |divisions| Grid::new(to_template(template), width, height, divisions);
 
         let way = grid(to_settings(settings).divisions)
@@ -213,15 +213,45 @@ pub extern "system" fn Java_dev_linesnap_Snapper_icon<'local>(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_linesnap_Snapper_toScreen<'local>(
+pub extern "system" fn Java_dev_linesnap_Snapper_toCanvas<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     x: jint,
     y: jint,
-    rotation: jint,
+    view: jint,
 ) -> JIntArray<'local> {
-    env.with_env(|env| points(env, &[to_rotation(rotation).turn_upright(x, y)]))
+    let at = Point { x: x.into(), y: y.into() };
+
+    env.with_env(|env| points(env, &[to_view(view).to_canvas(at)]))
         .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_toPage<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    x: jint,
+    y: jint,
+    view: jint,
+) -> JIntArray<'local> {
+    env.with_env(|env| {
+        let view = to_view(view);
+        points(env, &[view.to_page(view.rotation.turn_upright(x, y))])
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_linesnap_Snapper_view<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    rotation: jint,
+    mode: jint,
+    x: jint,
+    y: jint,
+) -> jint {
+    let [mode, x, y] = [mode, x, y].map(|n| n.max(0) as u32);
+    View::new(to_rotation(rotation), mode, (x, y)).to_bits() as jint
 }
 
 #[unsafe(no_mangle)]
@@ -408,6 +438,8 @@ fn to_int(settings: Settings) -> jint { settings.to_bits() as jint }
 fn to_rotation(quarters: jint) -> Rotation { Rotation::new(quarters.max(0) as u32) }
 
 fn to_settings(number: jint) -> Settings { Settings::from_bits(number as u32) }
+
+fn to_view(number: jint) -> View { View::from_bits(number as u32) }
 
 fn to_template(number: jint) -> Template {
     Template::ALL.get(number as usize).copied().unwrap_or_default()

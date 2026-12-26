@@ -87,6 +87,16 @@ impl Overlay {
         self.drawn.is_empty() && self.settling.is_empty() && self.gone.is_empty()
     }
 
+    /// Lets go of everything, such as when the page moves below it.
+    pub fn clear(&mut self) {
+        for line in take(&mut self.settling) {
+            let erased = self.erase(&line.pixels);
+            self.refresh(Rect::around(&erased), erased);
+        }
+
+        self.show(Pixels::new());
+    }
+
     /// Keeps the stroke until the page has it as a line, for which `update` has to be told of the
     /// number.
     pub fn keep(&mut self, id: i32) {
@@ -327,14 +337,7 @@ impl Overlay {
 }
 
 impl Drop for Overlay {
-    fn drop(&mut self) {
-        for line in take(&mut self.settling) {
-            let erased = self.erase(&line.pixels);
-            self.refresh(Rect::around(&erased), erased);
-        }
-
-        self.show(Pixels::new());
-    }
+    fn drop(&mut self) { self.clear(); }
 }
 
 /**************************************************************************************************/

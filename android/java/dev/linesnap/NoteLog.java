@@ -5,13 +5,20 @@ import android.util.Log;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.util.Arrays;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Follows which tool of the note app is selected. Plugins cannot ask for it, but the note app logs
- * each time that it tells the system, also for tools that the side slider selects for a moment.
+ * Follows which tool of the note app is selected, and which part of the page it shows. Plugins
+ * cannot ask for either, but the note app logs each time that it tells the system, also for tools
+ * that the side slider selects for a moment.
  */
-final class ToolWatch {
+final class NoteLog {
     private static final String TAG = "HandWriteClient";
+    /** The kind of view, and how far the page was moved to the left and up. */
+    private static final Pattern VIEW = Pattern.compile(
+            ": sendAddressRecognitionMode: value: (\\d+) +point: +Point\\((\\d+), (\\d+)\\)");
     /** How long to wait before reading the log again if that ended, in milliseconds. */
     private static final int RETRY_INTERVAL = 5000;
 
@@ -20,20 +27,24 @@ final class ToolWatch {
     interface Listener {
         /** On a thread of its own. Not called for the pen if that is what it begins with. */
         void onTool(Tool tool);
+
+        /** The same thread. Takes what `Snapper.view` does. */
+        void onView(int mode, int x, int y);
     }
 
     private final Listener listener;
     private Tool tool = Tool.PEN;
+    private int[] view = {};
     // For any thread.
     private volatile boolean isStopped;
     private volatile Process process;
 
-    ToolWatch(Listener listener) {
+    NoteLog(Listener listener) {
         this.listener = listener;
     }
 
     void start() {
-        Thread thread = new Thread(this::follow, Plugin.TAG + "-tool");
+        Thread thread = new Thread(this::follow, Plugin.TAG + "-log");
         thread.setDaemon(true);
         thread.start();
     }
@@ -61,8 +72,8 @@ final class ToolWatch {
     }
 
     private void read() throws IOException {
-        // What is there already has the tool to begin with.
-        process = new ProcessBuilder("logcat", "-b", "main", "-v", "raw", "-s", TAG + ":I")
+        // What is there already has the state to begin with.
+        process = new ProcessBuilder("logcat", "-b", "main", "-v", "raw", "-s", TAG + ":D")
                 .redirectErrorStream(true).start();
         if (isStopped) {
             process.destroy();
@@ -76,12 +87,24 @@ final class ToolWatch {
                     tool = next;
                     listener.onTool(next);
                 }
+                Matcher match = VIEW.matcher(line);
+                if (match.find()) {
+                    setView(Integer.parseInt(match.group(1)), Integer.parseInt(match.group(2)),
+                            Integer.parseInt(match.group(3)));
+                }
                 line = lines.readLine();
             }
         }
     }
 
-    /** What a line of the log says, or `null` if that is something else. */
+    private void setView(int... next) {
+        if (!Arrays.equals(next, view)) {
+            view = next;
+            listener.onView(next[0], next[1], next[2]);
+        }
+    }
+
+    /** The tool that a line of the log is about, or `null` if that is something else. */
     private static Tool toTool(String line) {
         if (line.contains(": sendPenInfo")) {
             return Tool.PEN;

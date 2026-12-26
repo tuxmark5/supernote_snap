@@ -5,7 +5,10 @@ import android.graphics.Rect;
 import android.util.Log;
 import java.util.Arrays;
 
-/** Keeps the lines of a selection on the grid when the user moves it. Not for the main thread. */
+/**
+ * Keeps the lines of a selection on the grid when the user moves it. All positions are those on the
+ * page. Not for the main thread.
+ */
 final class Selection {
     /** How far lines may be outside of the selection that they belong to, in pixels. */
     private static final int MARGIN = 20;
@@ -45,11 +48,11 @@ final class Selection {
 
     /**
      * Has to be called some time after the pen was lifted; more than once does no harm. Takes the
-     * rotation of the display and the last stroke of the pen. The note app pastes after a tap, and
+     * `view` of the page and the last stroke of the pen. The note app pastes after a tap, and
      * takes longer strokes for a new selection.
      */
-    void update(int settings, int rotation, Touches.Stroke stroke) throws Exception {
-        Point pen = toPoint(Snapper.toScreen(stroke.start.x, stroke.start.y, rotation));
+    void update(int settings, int view, Touches.Stroke stroke) throws Exception {
+        Point pen = toPoint(Snapper.toPage(stroke.start.x, stroke.start.y, view));
         Host.Lasso now = host.readLasso();
         if (now == null) {
             first = null;
@@ -59,7 +62,7 @@ final class Selection {
                 || now.lines.length != first.lines.length) {
             this.stroke = stroke;
             isReached = true;
-            begin(now, settings, rotation, pen, stroke.isTap());
+            begin(now, settings, view, pen, stroke.isTap());
             return;
         }
         if (stroke != this.stroke) {
@@ -73,7 +76,7 @@ final class Selection {
         if (!isReached && Arrays.equals(now.lines, first.lines)) {
             // The same lines were selected again.
             isReached = true;
-            begin(now, settings, rotation, pen, false);
+            begin(now, settings, view, pen, false);
             return;
         }
         // Strokes elsewhere end the selection. While the note app then changes the page, it reports
@@ -88,7 +91,7 @@ final class Selection {
         if (snapped == null && way.equals(0, 0)) {
             return;
         }
-        Point wanted = align(now.lines, settings, rotation);
+        Point wanted = align(now.lines, settings, view);
         if (wanted == null) {
             isLost = true;
             return;
@@ -101,7 +104,7 @@ final class Selection {
         }
     }
 
-    private void begin(Host.Lasso now, int settings, int rotation, Point pen, boolean isPasted)
+    private void begin(Host.Lasso now, int settings, int view, Point pen, boolean isPasted)
             throws Exception {
         first = now;
         pasted = new Point();
@@ -112,16 +115,16 @@ final class Selection {
             Log.i(Plugin.TAG, "cannot tell where the selection is: " + now);
         }
         if (!isLost && isPasted) {
-            placeCopy(settings, rotation, pen);
+            placeCopy(settings, view, pen);
         }
     }
 
     /** Puts a copy that was just pasted on the grid, and finds out where it was. */
-    private void placeCopy(int settings, int rotation, Point pen) throws Exception {
+    private void placeCopy(int settings, int view, Point pen) throws Exception {
         // The note app centers it on the pen, more or less.
         Point way = new Point(pen.x - place.centerX(), pen.y - place.centerY());
         pasted = way;
-        Point wanted = align(first.lines, settings, rotation);
+        Point wanted = align(first.lines, settings, view);
         if (wanted == null) {
             isLost = true;
             return;
@@ -154,14 +157,14 @@ final class Selection {
      * How far to move it from where it was first, or `null` if it did not just move. Takes the
      * lines as the host has them, which is without `pasted`.
      */
-    private Point align(int[] lines, int settings, int rotation) throws Exception {
+    private Point align(int[] lines, int settings, int view) throws Exception {
         int[] placed = lines.clone();
         for (int i = 0; i < placed.length; i += 2) {
             placed[i] += pasted.x;
             placed[i + 1] += pasted.y;
         }
         int template = Snapper.template(host.readTemplate());
-        int[] way = Snapper.align(first.lines, placed, settings, template, rotation);
+        int[] way = Snapper.align(first.lines, placed, settings, template, view);
         return way == null ? null : toPoint(way);
     }
 

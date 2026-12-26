@@ -4,7 +4,7 @@ use std::{collections::VecDeque, io::Result};
 
 use supernote_ink::{HEIGHT, Layer, Rect, WIDTH};
 
-use crate::{Point, Rotation, Template};
+use crate::{Point, Template, View};
 
 /**************************************************************************************************/
 
@@ -27,18 +27,20 @@ const WHITE: u8 = 15;
 /**************************************************************************************************/
 
 /// Looks at what the display shows at a point of the screen.
-pub fn is_closed(at: Point, template: Template, rotation: Rotation) -> Result<bool> {
+pub fn is_closed(at: Point, template: Template, view: View) -> Result<bool> {
     let Some(panel) = Rect::new(0, 0, WIDTH - 1, HEIGHT - 1) else { return Ok(true) };
     let page = Layer::open()?.page(panel);
+    let rotation = view.rotation;
     let (width, height) = rotation.size();
     let size = (width as i32, height as i32);
+    let has_line = |x, y| view.has_line(template, x, y);
 
-    let inside = shade_at(at, size, template, |x, y| {
+    let inside = shade_at(at, has_line, |x, y| {
         let (x, y) = rotation.to_panel(x, y);
         panel.index(x, y).map_or(WHITE, |at| page[at] & 0xf)
     });
 
-    let mut walls = Walls::new(inside, size, template);
+    let mut walls = Walls::new(inside, size, has_line);
 
     for (row, y) in page.as_chunks::<{ WIDTH as usize }>().0.iter().zip(0..) {
         for (&shade, x) in row.iter().zip(0..) {
@@ -112,17 +114,21 @@ impl Blocks {
 /**************************************************************************************************/
 
 /// Collects what has another shade than the inside of a shape.
-struct Walls {
+struct Walls<F> {
     blocks: Blocks,
     inside: u8,
-    size: (i32, i32),
-    template: Template,
+
+    /// Where the template has lines.
+    has_line: F,
 }
 
-impl Walls {
-    fn new(inside: u8, size: (i32, i32), template: Template) -> Self {
-        let blocks = Blocks::new(size);
-        Self { blocks, inside, size, template }
+impl<F: Fn(i32, i32) -> bool> Walls<F> {
+    fn new(inside: u8, size: (i32, i32), has_line: F) -> Self {
+        Self {
+            blocks: Blocks::new(size),
+            inside,
+            has_line,
+        }
     }
 
     fn is_other(&self, shade: u8) -> bool { shade.abs_diff(self.inside) > TOLERANCE }
@@ -132,7 +138,7 @@ impl Walls {
     fn add(&mut self, x: i32, y: i32) {
         let block = block(x, y);
 
-        if !self.blocks.has(block) && !self.template.has_line(x, y, self.size) {
+        if !self.blocks.has(block) && !(self.has_line)(x, y) {
             self.blocks.mark(block);
         }
     }
@@ -143,12 +149,12 @@ impl Walls {
 fn block(x: i32, y: i32) -> (i32, i32) { (x / BLOCK as i32, y / BLOCK as i32) }
 
 /// The shade around a point without the lines of the template, of 4 bits.
-fn shade_at(at: Point, size: (i32, i32), template: Template, shade: impl Fn(i32, i32) -> u8) -> u8 {
+fn shade_at(at: Point, has_line: impl Fn(i32, i32) -> bool, shade: impl Fn(i32, i32) -> u8) -> u8 {
     let (x, y) = (at.x as i32, at.y as i32);
 
     let mut shades: Vec<_> = (-2..=2)
         .flat_map(|dx| (-2..=2).map(move |dy| (x + dx, y + dy)))
-        .filter(|&(x, y)| !template.has_line(x, y, size))
+        .filter(|&(x, y)| !has_line(x, y))
         .map(|(x, y)| shade(x, y))
         .collect();
 
@@ -240,7 +246,8 @@ mod tests {
     /// The same for a page with these shades.
     fn is_enclosed_by(at: (i32, i32), template: Template, shade: impl Fn(i32, i32) -> u8) -> bool {
         let at = point(at);
-        let mut walls = Walls::new(shade_at(at, SIZE, template, &shade), SIZE, template);
+        let has_line = |x, y| template.has_line(x, y, SIZE);
+        let mut walls = Walls::new(shade_at(at, has_line, &shade), SIZE, has_line);
 
         for (x, y) in (0..SIZE.1).flat_map(|y| (0..SIZE.0).map(move |x| (x, y))) {
             if walls.is_other(shade(x, y)) {

@@ -23,18 +23,19 @@ final class Snapper {
 
     /**
      * Lets the pen draw lines, or not if the settings are off. Takes the template of the page, the
-     * thickness in the units of notes and the rotation of the display. Busy means that the pen is
-     * needed for something else.
+     * thickness in the units of notes and the `view`. Busy means that the pen is needed for
+     * something else.
      */
-    static native void set(int session, int settings, int template, int thickness, int rotation,
+    static native void set(int session, int settings, int template, int thickness, int view,
             boolean isToolbarRight, boolean isBusy);
 
     /**
      * Waits until the pen has drawn a line, showing it meanwhile. Returns what `Line` takes: a
-     * number for `added`, the ends as x, y, x, y, then how long changes took to show, in
-     * microseconds: the median, the most, and how many there were. Or nothing at all when the pen
-     * comes close, for the note app to be kept from writing. Only x and y are a tap on something to
-     * fill. Null once the session is over; throws if the pen or the display are not available.
+     * number for `added`, the ends on the page as x, y, x, y, then how long changes took to show,
+     * in microseconds: the median, the most, and how many there were. Or nothing at all when the
+     * pen comes close, for the note app to be kept from writing. Only x and y are a tap on
+     * something to fill. Null once the session is over; throws if the pen or the display are not
+     * available.
      */
     static native int[] nextEvent(int session);
 
@@ -53,7 +54,7 @@ final class Snapper {
      * Whether something is drawn all around a point of the screen. The note app would fill all of
      * the page otherwise. Takes 0.05 s or so.
      */
-    static native boolean isClosed(int x, int y, int template, int rotation);
+    static native boolean isClosed(int x, int y, int template, int view);
 
     /** Whether the pen draws lines or fills shapes, rather than write. */
     static native boolean isOn(int settings);
@@ -64,9 +65,9 @@ final class Snapper {
     /**
      * How far to move a selection from where it was to have its lines on the grid, as x and y,
      * given where the user moved it. Null if it was not just moved. Takes the ends of its lines
-     * before and after as x, y, x, y for each, and the rotation of the display.
+     * before and after as x, y, x, y for each, and the `view`.
      */
-    static native int[] align(int[] before, int[] after, int settings, int template, int rotation);
+    static native int[] align(int[] before, int[] after, int settings, int template, int view);
 
     /** The same settings, but off. */
     static native int turnOff(int settings);
@@ -77,8 +78,20 @@ final class Snapper {
     /** The pixels of the icon for the toolbar. */
     static native int[] icon(int settings);
 
-    /** Where a position of the upright screen is on the screen as turned, as x and y. */
-    static native int[] toScreen(int x, int y, int rotation);
+    /**
+     * Which part of the page is on the screen, as a number that only Rust understands. Takes the
+     * rotation of the display and what the note app says about its view.
+     */
+    static native int view(int rotation, int mode, int x, int y);
+
+    /**
+     * Where a position of the screen is on all of the page as shown, in pixels of the screen, as x
+     * and y.
+     */
+    static native int[] toCanvas(int x, int y, int view);
+
+    /** Where a position of the upright screen is on the page, as x and y. */
+    static native int[] toPage(int x, int y, int view);
 
     /** Whether a position of the upright screen is in the right half of the screen as turned. */
     static native boolean isRight(int x, int y, int rotation);

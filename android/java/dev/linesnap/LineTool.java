@@ -18,6 +18,7 @@ import android.view.WindowManager;
 import com.ratta.supernote.eventlibrary.HandWriteClient;
 import com.ratta.supernote.plugincommon.data.common.PenInfo;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /**
  * Draws lines in place of the note app while snapping is on: keeps the pen from writing and lets
@@ -63,6 +64,8 @@ final class LineTool {
     private final Context context;
     private final Display display;
     private final Listener listener;
+    /** Which part of the page is on the screen, for `Snapper`. */
+    private final IntSupplier view;
     private final Runnable watch = this::watch;
     private final Runnable touchNote = this::touchNote;
     private final BroadcastReceiver screenOn = new BroadcastReceiver() {
@@ -106,8 +109,9 @@ final class LineTool {
     private long pageTime;
     private PenInfo pen = new PenInfo();
 
-    LineTool(Context context, Listener listener) {
+    LineTool(Context context, IntSupplier view, Listener listener) {
         this.context = context;
+        this.view = view;
         this.listener = listener;
         display = ((WindowManager) context.getSystemService(Context.WINDOW_SERVICE))
                 .getDefaultDisplay();
@@ -150,6 +154,11 @@ final class LineTool {
             this.template = template;
             update();
         }
+    }
+
+    /** Has to be called when the page was moved, or another one is open. */
+    void updateView() {
+        update();
     }
 
     /** Whether the note app would write, rather than erase or select. */
@@ -200,7 +209,7 @@ final class LineTool {
 
     private void update() {
         Snapper.set(session, isInNote && isPenSelected ? settings : Snapper.OFF, template,
-                Line.thickness(pen), display.getRotation(), isToolbarRight, isBusy);
+                Line.thickness(pen), view.getAsInt(), isToolbarRight, isBusy);
     }
 
     /** Runs on a thread of its own. */

@@ -3,7 +3,7 @@ use std::{collections::VecDeque, io::Result, time::Duration};
 use supernote_ink::{Sample, now};
 
 use crate::{
-    Line, Point,
+    Line, Point, View,
     preview::{Input, Mark, Options, Overlay, Pixels, Stroke},
 };
 
@@ -31,7 +31,7 @@ const TOUCH_TIME: Duration = Duration::from_millis(300);
 pub enum Event {
     Line(Finished),
 
-    /// A tap on something to fill.
+    /// A tap on something to fill, on the screen.
     Fill(Point),
 
     /// The pen is about to touch the screen or just did, so the note app has to be kept from
@@ -47,6 +47,7 @@ pub struct Finished {
     /// For `added`.
     pub id: i32,
 
+    /// On the page.
     pub line: Line,
 
     /// From when the pen reported something until the change was in the ink layer.
@@ -60,6 +61,9 @@ pub struct Follower {
     input: Input,
     overlay: Overlay,
     stroke: Option<Stroke>,
+
+    /// What the screen showed last.
+    view: Option<View>,
 
     /// The first point of a line that waits for the second.
     mark: Option<Mark>,
@@ -80,6 +84,7 @@ impl Follower {
             overlay: Overlay::open()?,
             input: Input::open()?,
             stroke: None,
+            view: None,
             mark: None,
             finished: VecDeque::new(),
             count: 0,
@@ -99,6 +104,11 @@ impl Follower {
 
         let mut samples = Vec::new();
         self.input.read(timeout, &mut samples)?;
+
+        // Lines that the note app adds from here on are drawn elsewhere.
+        if self.view.replace(options.view).is_some_and(|view| view != options.view) {
+            self.overlay.clear();
+        }
 
         self.follow(&samples, options);
 

@@ -1,6 +1,6 @@
 //! Which pixels to fill.
 
-use crate::{Line, Point, Style, Template, UNITS_PER_PIXEL, bars};
+use crate::{Line, Point, Style, Template, UNITS_PER_PIXEL, View, bars};
 
 /**************************************************************************************************/
 
@@ -11,15 +11,22 @@ const DOT_MARGIN: f64 = 3.0;
 
 /**************************************************************************************************/
 
-/// The pixels of the dot at a point that was tapped.
-pub fn dot(at: Point, thickness: f64) -> Vec<(i32, i32)> {
-    let radius = DOT_RADIUS.max(thickness / UNITS_PER_PIXEL / 2.0 + DOT_MARGIN);
+/// The pixels of the screen for the dot at a point of the page that was tapped.
+pub fn dot(at: Point, thickness: f64, view: View) -> Vec<(i32, i32)> {
+    let radius = DOT_RADIUS.max(thickness / UNITS_PER_PIXEL / 2.0 + DOT_MARGIN) * view.scale();
+    let at = view.to_screen(at);
     // Needs some direction.
     fill([at, Point { x: at.x + 1e-3, ..at }], radius, true).collect()
 }
 
-/// The pixels of a line, as the note app draws it.
-pub fn line(line: Line, style: Style, thickness: f64, template: Template) -> Vec<(i32, i32)> {
+/// The pixels of the screen for a line of the page, as the note app draws it.
+pub fn line(
+    line: Line,
+    style: Style,
+    thickness: f64,
+    template: Template,
+    view: View,
+) -> Vec<(i32, i32)> {
     let bars = bars(line, style, thickness, template);
     let is_solid = bars.is_empty();
 
@@ -30,7 +37,13 @@ pub fn line(line: Line, style: Style, thickness: f64, template: Template) -> Vec
     };
 
     bars.into_iter()
-        .flat_map(move |(line, thickness)| fill(line, thickness / 2.0, is_solid))
+        .flat_map(move |(line, thickness)| {
+            fill(
+                view.line_to_screen(line),
+                thickness * view.scale() / 2.0,
+                is_solid,
+            )
+        })
         .collect()
 }
 
@@ -71,11 +84,14 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+    use crate::Rotation;
+
+    const VIEW: View = View::whole(Rotation::new(3));
 
     #[test]
     fn solid_lines_are_as_thick_as_the_pen() {
         let line = [Point { x: 109.0, y: 112.0 }, Point { x: 168.0, y: 112.0 }];
-        let pixels = super::line(line, Style::Solid, 400.0, Template::Square);
+        let pixels = super::line(line, Style::Solid, 400.0, Template::Square, VIEW);
         let rows: HashSet<_> = pixels.iter().map(|p| p.1).collect();
         assert_eq!(rows, HashSet::from([110, 111, 112, 113]));
         assert!(pixels.contains(&(107, 111)) && !pixels.contains(&(107, 110)));
@@ -105,16 +121,36 @@ mod tests {
                 })
                 .collect();
 
-            let pixels = line([a, b], Style::Solid, 400.0, Template::Square);
+            let pixels = line([a, b], Style::Solid, 400.0, Template::Square, VIEW);
             assert_eq!(pixels.len(), expected.len());
             assert_eq!(HashSet::from_iter(pixels), expected);
         }
     }
 
     #[test]
+    fn grows_with_the_page() {
+        let view = View::new(Rotation::new(0), 2000, (120, 0));
+        let line = [Point { x: 109.0, y: 112.5 }, Point { x: 168.0, y: 112.5 }];
+
+        for style in Style::ALL {
+            let pixels = super::line(line, style, 300.0, Template::Square, view);
+            // Lines on the page from 107.5 to 169.5, at the very most.
+            assert!(
+                pixels.iter().all(|p| (23..=106).contains(&p.0)),
+                "{style:?}"
+            );
+            assert!(pixels.iter().any(|p| p.0 < 28) && pixels.iter().any(|p| p.0 > 100));
+        }
+
+        let pixels = super::line(line, Style::Solid, 300.0, Template::Square, view);
+        let rows: HashSet<_> = pixels.iter().map(|p| p.1).collect();
+        assert_eq!(rows, HashSet::from([148, 149, 150, 151]));
+    }
+
+    #[test]
     fn dashes_have_gaps() {
         let line = [Point { x: 109.0, y: 112.0 }, Point { x: 109.0, y: 230.0 }];
-        let pixels = super::line(line, Style::Dashed, 400.0, Template::Square);
+        let pixels = super::line(line, Style::Dashed, 400.0, Template::Square, VIEW);
         let rows: HashSet<_> = pixels.iter().map(|p| p.1).collect();
         assert!(rows.contains(&112) && rows.contains(&229) && rows.len() < 100);
     }
